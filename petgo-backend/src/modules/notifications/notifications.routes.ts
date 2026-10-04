@@ -21,7 +21,7 @@ rutasNotificaciones.use(exigirSesion);
 
 /** Sólo dos tipos llevan acción; los demás son informativos. */
 const ACCION: Partial<Record<TipoNotificacion, string>> = {
-  interes: 'Ver interesados',
+  interes: 'Aceptar',
   confirmar: 'Confirmar',
 };
 
@@ -31,6 +31,7 @@ type FilaNotificacion = {
   titulo: string;
   cuerpo: string;
   solicitudId: string | null;
+  interesId: string | null;
   leida: boolean;
   creadoEn: Date;
 };
@@ -45,6 +46,9 @@ function serializar(n: FilaNotificacion, ahora: Date) {
     horaEtiqueta: haceCuanto(n.creadoEn, ahora),
     leida: n.leida,
     solicitudId: n.solicitudId,
+    // De qué interesado habla. Es lo que permite que el bloque lleve sus
+    // propios botones en vez de mandar a la lista entera.
+    interesId: n.interesId,
     ...(accion ? { accionEtiqueta: accion } : {}),
   };
 }

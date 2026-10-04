@@ -143,7 +143,6 @@ model Solicitud {
 
   mascotas       SolicitudMascota[]
   intereses      Interes[]
-  mensajes       Mensaje[]
   notificaciones Notificacion[]
   eventos        EventoEstado[]
 
@@ -195,30 +194,39 @@ model Interes {
   solicitud Solicitud @relation(fields: [solicitudId], references: [id], onDelete: Cascade)
   cuidador  Usuario   @relation(fields: [cuidadorId], references: [id], onDelete: Cascade)
 
+  mensajes      Mensaje[]
+  notificaciones Notificacion[]
+
   /// Un cuidador se ofrece una sola vez por solicitud.
   @@unique([solicitudId, cuidadorId])
   @@index([solicitudId])
   @@map("interests")
 }
 
-/// Un mensaje pertenece a una solicitud, no a un par de usuarios.
+/// Un mensaje pertenece a un **interés**, no a una solicitud ni a un par de
+/// usuarios.
 ///
-/// No hay tabla `conversations`: una conversación **es** una solicitud con
-/// cuidador asignado más sus mensajes. Dos personas que coinciden en dos
-/// paseos tienen dos hilos, y eso es exactamente lo que el cliente pidió.
+/// Sigue sin haber tabla `conversations`: una conversación **es** un interés
+/// más sus mensajes. El interés ya era la pareja (solicitud, cuidador), que es
+/// exactamente lo que identifica un hilo.
+///
+/// Antes colgaba de la solicitud, y eso ataba el chat a que ya hubiera cuidador
+/// asignado: hasta aceptar a alguien no existía hilo al que entrar, y si tres
+/// cuidadores se ofrecían, los tres habrían escrito en el mismo sitio. Ahora el
+/// hilo nace cuando el cuidador se ofrece, y cada uno tiene el suyo.
 model Mensaje {
-  id          String    @id @default(uuid())
-  solicitudId String    @map("request_id")
-  autorId     String    @map("sender_id")
-  texto       String
-  leidoEn     DateTime? @map("read_at")
+  id       String    @id @default(uuid())
+  interesId String   @map("interest_id")
+  autorId  String    @map("sender_id")
+  texto    String
+  leidoEn  DateTime? @map("read_at")
 
   creadoEn DateTime @default(now()) @map("created_at")
 
-  solicitud Solicitud @relation(fields: [solicitudId], references: [id], onDelete: Cascade)
-  autor     Usuario   @relation(fields: [autorId], references: [id], onDelete: Cascade)
+  interes Interes @relation(fields: [interesId], references: [id], onDelete: Cascade)
+  autor   Usuario @relation(fields: [autorId], references: [id], onDelete: Cascade)
 
-  @@index([solicitudId, creadoEn])
+  @@index([interesId, creadoEn])
   @@map("messages")
 }
 
@@ -229,12 +237,20 @@ model Notificacion {
   titulo      String
   cuerpo      String
   solicitudId String?          @map("request_id")
+
+  /// De qué interés habla, cuando habla de uno.
+  ///
+  /// Es lo que permite que la bandeja ponga "Aceptar" y "Ver" en el bloque de
+  /// cada interesado. Sin él, una notificación de interés sólo podía llevar a
+  /// la lista entera, y los dos botones acababan en el mismo sitio.
+  interesId   String?          @map("interest_id")
   leida       Boolean          @default(false)
 
   creadoEn DateTime @default(now()) @map("created_at")
 
   usuario   Usuario    @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
   solicitud Solicitud? @relation(fields: [solicitudId], references: [id], onDelete: Cascade)
+  interes   Interes?   @relation(fields: [interesId], references: [id], onDelete: Cascade)
 
   @@index([usuarioId, creadoEn])
   @@map("notifications")

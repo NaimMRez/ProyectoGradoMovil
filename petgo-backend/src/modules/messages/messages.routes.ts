@@ -1,12 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { Rol } from '../../generated/prisma/enums.js';
+import { EstadoServicio, Rol } from '../../generated/prisma/enums.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
-import { asincrono, errorNoEncontrado } from '../../lib/errores.js';
+import { asincrono, errorNoEncontrado, errorProhibido } from '../../lib/errores.js';
 import { fechaHora, hora, horaODia } from '../../lib/fechas.js';
 import { bolivianos, codigoSolicitud, duracion, unirNombres } from '../../lib/texto.js';
-import { exigirParticipante, tieneConversacion } from '../../domain/status.js';
 import { exigirSesion, sesionDe } from '../../middleware/auth.js';
 import { paramDe, validar } from '../../middleware/validar.js';
 import { emitirA } from '../../realtime/socket.js';
@@ -15,11 +14,20 @@ import { serializarUsuario, CAMPOS_PUBLICOS } from '../auth/auth.routes.js';
 /**
  * Chat.
  *
- * **Una conversación es una solicitud con cuidador asignado más sus mensajes.**
- * No hay tabla `conversations` y no hace falta: el hilo se ancla a la
- * solicitud, no a un par de usuarios, así que dos personas que coinciden en dos
- * paseos tienen dos hilos separados. Es lo que pidió el cliente y lo que hace
- * que la cabecera del chat pueda mostrar siempre de qué paseo se está hablando.
+ * **Una conversación es un interés más sus mensajes.** Sigue sin haber tabla
+ * `conversations` y sigue sin hacer falta: el interés ya era la pareja
+ * (solicitud, cuidador), que es justo lo que identifica un hilo.
+ *
+ * Antes el hilo se anclaba a la solicitud, y eso lo ataba a que ya hubiera
+ * cuidador asignado: el dueño no podía hablar con nadie antes de elegir, que
+ * es precisamente cuando más falta le hace. Ahora el hilo nace cuando el
+ * cuidador se ofrece, y si tres se ofrecen a la misma solicitud hay tres hilos
+ * separados en vez de uno compartido.
+ *
+ * **Un hilo se cierra sin borrarse.** Cuando el dueño acepta a alguien, los
+ * demás quedan de sólo lectura: la conversación se conserva, pero nadie sigue
+ * escribiendo en algo que ya se decidió. Lo manda `puedeEscribir`, para que la
+ * app no tenga que deducirlo de la combinación de estado y cuidador.
  */
 export const rutasMensajes = Router();
 
@@ -33,70 +41,119 @@ const mensajeSchema = z.object({
 
 // `satisfies` y no `as const`: con `as const` el objeto queda de sólo lectura y
 // Prisma deja de poder inferir la forma del resultado.
-const INCLUIR_CONVERSACION = {
-  mascotas: { include: { mascota: true } },
-  dueno: { select: CAMPOS_PUBLICOS },
+const INCLUIR_HILO = {
   cuidador: { select: CAMPOS_PUBLICOS },
-} satisfies Prisma.SolicitudInclude;
+  solicitud: {
+    include: {
+      mascotas: { include: { mascota: true } },
+      dueno: { select: CAMPOS_PUBLICOS },
+    },
+  },
+} satisfies Prisma.InteresInclude;
 
-type FilaConversacion = {
+type FilaHilo = {
   id: string;
-  codigo: number;
-  duenoId: string;
-  cuidadorId: string | null;
-  fechaHora: Date;
-  duracionMin: number;
-  pagoBs: number;
-  mascotas: { mascota: { nombre: string; fotoUrl: string | null } }[];
-  dueno: Parameters<typeof serializarUsuario>[0];
-  cuidador: Parameters<typeof serializarUsuario>[0] | null;
+  cuidadorId: string;
+  cuidador: Parameters<typeof serializarUsuario>[0];
+  solicitud: {
+    id: string;
+    codigo: number;
+    duenoId: string;
+    cuidadorId: string | null;
+    estado: EstadoServicio;
+    fechaHora: Date;
+    duracionMin: number;
+    pagoBs: number;
+    mascotas: { mascota: { nombre: string; fotoUrl: string | null } }[];
+    dueno: Parameters<typeof serializarUsuario>[0];
+  };
 };
 
+/**
+ * Si el hilo sigue vivo.
+ *
+ * Mientras la solicitud está publicada, todos los interesados pueden escribir.
+ * En cuanto hay cuidador, sólo el suyo — y sólo mientras el servicio no haya
+ * terminado ni se haya cancelado.
+ */
+function puedeEscribir(fila: FilaHilo): boolean {
+  const { solicitud } = fila;
+  if (solicitud.estado === EstadoServicio.cancelada) return false;
+  if (solicitud.estado === EstadoServicio.finalizada) return false;
+  if (!solicitud.cuidadorId) return true;
+  return solicitud.cuidadorId === fila.cuidadorId;
+}
+
+/** Por qué no se puede escribir. Nulo si sí se puede. */
+function motivoCerrado(fila: FilaHilo): string | null {
+  if (puedeEscribir(fila)) return null;
+  const { solicitud } = fila;
+  if (solicitud.estado === EstadoServicio.cancelada) return 'Esta solicitud se canceló.';
+  if (solicitud.estado === EstadoServicio.finalizada) return 'Este servicio ya terminó.';
+  return 'Esta solicitud ya tiene otro cuidador.';
+}
+
 function serializarConversacion(
-  fila: FilaConversacion,
+  fila: FilaHilo,
   papel: Rol,
   ultimo: { texto: string; creadoEn: Date } | null,
   noLeidos: number,
 ) {
-  const contraparte = papel === Rol.dueno ? fila.cuidador! : fila.dueno;
-  const nombres = unirNombres(fila.mascotas.map((p) => p.mascota.nombre));
-  const codigo = codigoSolicitud(fila.codigo);
+  const { solicitud } = fila;
+  const contraparte = papel === Rol.dueno ? fila.cuidador : solicitud.dueno;
+  const nombres = unirNombres(solicitud.mascotas.map((p) => p.mascota.nombre));
+  const codigo = codigoSolicitud(solicitud.codigo);
 
   return {
-    // El id de la conversación **es** el de la solicitud. No hay otra entidad.
+    // El id de la conversación **es** el del interés. No hay otra entidad.
     id: fila.id,
     contraparte: serializarUsuario(contraparte),
     solicitud: {
-      id: fila.id,
+      id: solicitud.id,
       codigo,
       mascotasEtiqueta: nombres,
-      fechaEtiqueta: fechaHora(fila.fechaHora),
-      duracionEtiqueta: duracion(fila.duracionMin),
-      pagoEtiqueta: bolivianos(fila.pagoBs),
-      fotoUrl: fila.mascotas[0]?.mascota.fotoUrl ?? null,
+      fechaEtiqueta: fechaHora(solicitud.fechaHora),
+      duracionEtiqueta: duracion(solicitud.duracionMin),
+      pagoEtiqueta: bolivianos(solicitud.pagoBs),
+      fotoUrl: solicitud.mascotas[0]?.mascota.fotoUrl ?? null,
     },
     ultimoMensaje: ultimo?.texto ?? '',
     horaEtiqueta: ultimo ? horaODia(ultimo.creadoEn) : '',
     noLeidos,
     vinculoEtiqueta: `Solicitud ${codigo} · ${nombres}`,
+    puedeEscribir: puedeEscribir(fila),
+    motivoCerrado: motivoCerrado(fila),
+    /**
+     * Si quien pide puede cerrar el trato desde aquí.
+     *
+     * Es el dueño, mientras la solicitud siga publicada y libre. Es lo que
+     * pinta la tarjeta de "Aceptar servicio" en la cabecera del chat.
+     */
+    puedeAceptar:
+      papel === Rol.dueno &&
+      solicitud.estado === EstadoServicio.publicada &&
+      !solicitud.cuidadorId,
   };
 }
 
-/** Los hilos del usuario. Sólo hay hilo donde hay cuidador asignado. */
+/** El participante del hilo, o 403. Devuelve su papel. */
+function exigirDelHilo(fila: FilaHilo, usuarioId: string): Rol {
+  if (fila.solicitud.duenoId === usuarioId) return Rol.dueno;
+  if (fila.cuidadorId === usuarioId) return Rol.cuidador;
+  throw errorProhibido('Esta conversación no es tuya');
+}
+
+/** Los hilos del usuario. */
 rutasMensajes.get(
   '/',
   asincrono(async (req, res) => {
     const { usuarioId, rol } = sesionDe(req);
 
-    const solicitudes = await prisma.solicitud.findMany({
-      where: {
-        ...(rol === Rol.dueno ? { duenoId: usuarioId } : { cuidadorId: usuarioId }),
-        cuidadorId: { not: null },
-        // Un hilo sin un solo mensaje no es una conversación todavía.
-        mensajes: { some: {} },
-      },
+    const hilos = await prisma.interes.findMany({
+      where:
+        rol === Rol.dueno ? { solicitud: { duenoId: usuarioId } } : { cuidadorId: usuarioId },
       include: {
-        ...INCLUIR_CONVERSACION,
+        ...INCLUIR_HILO,
         mensajes: { orderBy: { creadoEn: 'desc' }, take: 1 },
         _count: {
           select: {
@@ -104,40 +161,39 @@ rutasMensajes.get(
           },
         },
       },
-      orderBy: { actualizadoEn: 'desc' },
+      orderBy: { creadoEn: 'desc' },
     });
 
     res.json(
-      solicitudes.map((s) =>
-        serializarConversacion(s, rol, s.mensajes[0] ?? null, s._count.mensajes),
-      ),
+      hilos.map((h) => serializarConversacion(h, rol, h.mensajes[0] ?? null, h._count.mensajes)),
     );
   }),
 );
 
-/** La cabecera de un chat: contraparte y solicitud vinculada. */
+/** La cabecera de un chat: contraparte, solicitud vinculada y qué se puede hacer. */
 rutasMensajes.get(
   '/:id',
   validar(idSchema, 'params'),
   asincrono(async (req, res) => {
     const { usuarioId } = sesionDe(req);
 
-    const solicitud = await prisma.solicitud.findUnique({
+    const hilo = await prisma.interes.findUnique({
       where: { id: paramDe(req, 'id') },
       include: {
-        ...INCLUIR_CONVERSACION,
+        ...INCLUIR_HILO,
         mensajes: { orderBy: { creadoEn: 'desc' }, take: 1 },
+        _count: {
+          select: {
+            mensajes: { where: { autorId: { not: usuarioId }, leidoEn: null } },
+          },
+        },
       },
     });
 
-    if (!solicitud) throw errorNoEncontrado('No encontramos esta conversación');
-    if (!tieneConversacion(solicitud)) {
-      throw errorNoEncontrado('Esta solicitud todavía no tiene cuidador');
-    }
+    if (!hilo) throw errorNoEncontrado('No encontramos esta conversación');
+    const papel = exigirDelHilo(hilo, usuarioId);
 
-    const papel = exigirParticipante(solicitud, usuarioId);
-
-    res.json(serializarConversacion(solicitud, papel, solicitud.mensajes[0] ?? null, 0));
+    res.json(serializarConversacion(hilo, papel, hilo.mensajes[0] ?? null, hilo._count.mensajes));
   }),
 );
 
@@ -147,18 +203,18 @@ rutasMensajes.get(
   validar(idSchema, 'params'),
   asincrono(async (req, res) => {
     const { usuarioId } = sesionDe(req);
-    const solicitudId = paramDe(req, 'id');
+    const interesId = paramDe(req, 'id');
 
-    const solicitud = await prisma.solicitud.findUnique({
-      where: { id: solicitudId },
-      select: { duenoId: true, cuidadorId: true, estado: true, awaitingConfirmation: true },
+    const hilo = await prisma.interes.findUnique({
+      where: { id: interesId },
+      include: INCLUIR_HILO,
     });
 
-    if (!solicitud) throw errorNoEncontrado('No encontramos esta conversación');
-    exigirParticipante(solicitud, usuarioId);
+    if (!hilo) throw errorNoEncontrado('No encontramos esta conversación');
+    exigirDelHilo(hilo, usuarioId);
 
     const mensajes = await prisma.mensaje.findMany({
-      where: { solicitudId },
+      where: { interesId },
       orderBy: { creadoEn: 'asc' },
     });
 
@@ -166,7 +222,7 @@ rutasMensajes.get(
     // retrasar la respuesta con una escritura que al cliente no le importa.
     void prisma.mensaje
       .updateMany({
-        where: { solicitudId, autorId: { not: usuarioId }, leidoEn: null },
+        where: { interesId, autorId: { not: usuarioId }, leidoEn: null },
         data: { leidoEn: new Date() },
       })
       .catch(() => {
@@ -176,7 +232,7 @@ rutasMensajes.get(
     res.json(
       mensajes.map((m) => ({
         id: m.id,
-        solicitudId: m.solicitudId,
+        interesId: m.interesId,
         autorId: m.autorId,
         texto: m.texto,
         horaEtiqueta: hora(m.creadoEn),
@@ -191,32 +247,34 @@ rutasMensajes.post(
   validar(mensajeSchema),
   asincrono(async (req, res) => {
     const { usuarioId } = sesionDe(req);
-    const solicitudId = paramDe(req, 'id');
+    const interesId = paramDe(req, 'id');
     const { texto } = req.body as z.infer<typeof mensajeSchema>;
 
-    const solicitud = await prisma.solicitud.findUnique({
-      where: { id: solicitudId },
-      select: { duenoId: true, cuidadorId: true, estado: true, awaitingConfirmation: true },
+    const hilo = await prisma.interes.findUnique({
+      where: { id: interesId },
+      include: INCLUIR_HILO,
     });
 
-    if (!solicitud) throw errorNoEncontrado('No encontramos esta conversación');
-    if (!tieneConversacion(solicitud)) {
-      throw errorNoEncontrado('Esta solicitud todavía no tiene cuidador');
-    }
+    if (!hilo) throw errorNoEncontrado('No encontramos esta conversación');
+    exigirDelHilo(hilo, usuarioId);
 
-    exigirParticipante(solicitud, usuarioId);
+    const cerrado = motivoCerrado(hilo);
+    if (cerrado) throw errorProhibido(cerrado);
 
     const mensaje = await prisma.mensaje.create({
-      data: { solicitudId, autorId: usuarioId, texto },
+      data: { interesId, autorId: usuarioId, texto },
     });
 
     // A los dos: el que escribe también, para que sus otras sesiones abiertas
     // vean el mensaje sin recargar.
-    emitirA([solicitud.duenoId, solicitud.cuidadorId], { tipo: 'mensaje', solicitudId });
+    emitirA([hilo.solicitud.duenoId, hilo.cuidadorId], {
+      tipo: 'mensaje',
+      solicitudId: hilo.solicitud.id,
+    });
 
     res.status(201).json({
       id: mensaje.id,
-      solicitudId,
+      interesId,
       autorId: usuarioId,
       texto: mensaje.texto,
       horaEtiqueta: hora(mensaje.creadoEn),

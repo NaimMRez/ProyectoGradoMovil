@@ -37,12 +37,23 @@ rutasIntereses.use(exigirSesion);
 
 const idSchema = z.object({ id: z.uuid() });
 
+/**
+ * El texto con el que el cuidador se ofrece, que es el primer mensaje del hilo.
+ *
+ * La app lo trae ya escrito en una caja que se puede editar antes de enviar,
+ * al estilo de Marketplace. El respaldo está aquí además de allí porque un
+ * mensaje vacío dejaría el hilo sin nada que leer, y `.default()` sólo actúa
+ * cuando el campo no viene — no cuando viene en blanco.
+ */
+export const MENSAJE_INTERES = 'Hola, me interesa este paseo. ¿Sigue disponible?';
+
 const interesSchema = z.object({
   mensaje: z
     .string()
     .trim()
     .max(300)
-    .default('Estoy disponible para este paseo.'),
+    .default(MENSAJE_INTERES)
+    .transform((v) => v || MENSAJE_INTERES),
   /** Posición del cuidador, para calcular la distancia al punto de recogida. */
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
@@ -153,10 +164,17 @@ rutasIntereses.post(
     await prisma.$transaction(async (tx) => {
       // `upsert` y no `create`: el índice único es la última defensa si dos
       // toques llegan a la vez y los dos pasan la comprobación de arriba.
-      await tx.interes.upsert({
+      const interes = await tx.interes.upsert({
         where: { solicitudId_cuidadorId: { solicitudId, cuidadorId: usuarioId } },
         create: { solicitudId, cuidadorId: usuarioId, mensaje: datos.mensaje, metros },
         update: { mensaje: datos.mensaje, metros },
+      });
+
+      // Ofrecerse **abre la conversación**: el texto del cuidador es el primer
+      // mensaje del hilo. Sin esto el dueño recibiría un aviso que lleva a un
+      // chat vacío, y no tendría nada que leer para decidir.
+      await tx.mensaje.create({
+        data: { interesId: interes.id, autorId: usuarioId, texto: datos.mensaje },
       });
 
       await tx.notificacion.create({
@@ -166,6 +184,9 @@ rutasIntereses.post(
           titulo: `${cuidador.nombre} está interesado en tu solicitud`,
           cuerpo: `Solicitud ${codigoSolicitud(solicitud.codigo)} · ${nombres} · ${fechaHora(solicitud.fechaHora)}.`,
           solicitudId,
+          // Apunta al hilo, no sólo a la solicitud: es lo que permite que la
+          // bandeja ponga "Aceptar" y "Ver" en el bloque de este interesado.
+          interesId: interes.id,
         },
       });
     });

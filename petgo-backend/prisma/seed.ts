@@ -459,30 +459,71 @@ async function sembrar() {
   console.log('Intereses…');
 
   // Tres cuidadores se ofrecieron a la #1040: es el caso que demuestra que el
-  // dueño elige. Los mensajes son los del handoff, verbatim.
-  await prisma.interes.createMany({
-    data: [
-      {
-        solicitudId: s1040.id,
-        cuidadorId: diego.id,
-        mensaje:
-          'Puedo pasar 10 minutos antes. Tengo experiencia con pastores alemanes y arnés propio.',
-        metros: 600,
+  // dueño elige. Los mensajes son los del handoff, verbatim, y ahora son además
+  // el primer mensaje de cada hilo — el interés **es** la conversación.
+  // Ofrecerse abre el hilo con ese mismo texto como primer mensaje, igual que
+  // hace la ruta real. Sin esto, los hilos del seed salen vacíos y el dueño no
+  // tendría nada que leer para decidir a quién acepta.
+  const ofrecerse = async (
+    solicitudId: string,
+    cuidadorId: string,
+    mensaje: string,
+    metros: number,
+    haceMin = 30,
+  ) => {
+    const interes = await prisma.interes.create({
+      data: { solicitudId, cuidadorId, mensaje, metros, creadoEn: haceMinutos(haceMin) },
+    });
+    await prisma.mensaje.create({
+      data: {
+        interesId: interes.id,
+        autorId: cuidadorId,
+        texto: mensaje,
+        creadoEn: haceMinutos(haceMin),
       },
-      {
-        solicitudId: s1040.id,
-        cuidadorId: ana.id,
-        mensaje: 'Estoy libre esa tarde y hago la ruta del parque Mariscal.',
-        metros: 1_400,
-      },
-      {
-        solicitudId: s1040.id,
-        cuidadorId: luis.id,
-        mensaje: 'Disponible toda la semana. Puedo llevar a las dos mascotas juntas.',
-        metros: 2_100,
-      },
-    ],
-  });
+    });
+    return interes;
+  };
+
+  const iDiego1040 = await ofrecerse(
+    s1040.id,
+    diego.id,
+    'Puedo pasar 10 minutos antes. Tengo experiencia con pastores alemanes y arnés propio.',
+    600,
+    5,
+  );
+  await ofrecerse(
+    s1040.id,
+    ana.id,
+    'Estoy libre esa tarde y hago la ruta del parque Mariscal.',
+    1_400,
+    22,
+  );
+  await ofrecerse(
+    s1040.id,
+    luis.id,
+    'Disponible toda la semana. Puedo llevar a las dos mascotas juntas.',
+    2_100,
+    48,
+  );
+
+  // Las dos solicitudes con cuidador asignado necesitan su interés: en este
+  // modelo a alguien se le asigna un paseo **porque** se ofreció, y sin la fila
+  // no habría hilo donde colgar su conversación.
+  const iDiego1042 = await ofrecerse(
+    s1042.id,
+    diego.id,
+    'Hola Camila, me ofrezco para el paseo de Rocco y Luna.',
+    600,
+    90,
+  );
+  const iAna1041 = await ofrecerse(
+    s1041.id,
+    ana.id,
+    'Puedo hacerlo mañana a primera hora.',
+    1_400,
+    1_500,
+  );
 
   console.log('Mensajes…');
 
@@ -498,7 +539,7 @@ async function sembrar() {
   for (const m of guion) {
     await prisma.mensaje.create({
       data: {
-        solicitudId: s1042.id,
+        interesId: iDiego1042.id,
         autorId: m.autorId,
         texto: m.texto,
         creadoEn: haceMinutos(m.haceMin),
@@ -511,7 +552,7 @@ async function sembrar() {
 
   await prisma.mensaje.create({
     data: {
-      solicitudId: s1041.id,
+      interesId: iAna1041.id,
       autorId: ana.id,
       texto: 'Perfecto, mañana 08:00 en la puerta.',
       creadoEn: haceMinutos(1_450),
@@ -528,6 +569,7 @@ async function sembrar() {
         titulo: 'Diego Rojas está interesado en tu solicitud',
         cuerpo: 'Solicitud #1040 · Rocco · paseo del lunes a las 18:00.',
         solicitudId: s1040.id,
+        interesId: iDiego1040.id,
         leida: false,
         creadoEn: haceMinutos(5),
       },
