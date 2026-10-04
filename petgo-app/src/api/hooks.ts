@@ -87,6 +87,29 @@ export function useActualizarPerfil() {
   });
 }
 
+/**
+ * Cambiar la contraseña.
+ *
+ * No refresca la sesión: el token lleva el id del usuario, no su clave, así
+ * que sigue valiendo y no hay que volver a entrar.
+ */
+export function useCambiarClave() {
+  const usuario = useUsuario();
+  const { mostrar } = useToast();
+
+  return useMutation({
+    mutationFn: ({ actual, nueva }: { actual: string; nueva: string }) =>
+      api.cambiarClave(usuario.id, actual, nueva),
+    onSuccess: ({ toast }) => mostrar(toast),
+    onError: (error) => {
+      mostrar(
+        error instanceof ErrorApi ? error.message : 'No pudimos cambiar tu contraseña',
+        { tono: 'aviso' },
+      );
+    },
+  });
+}
+
 // ── Mascotas ────────────────────────────────────────────────────────────────
 
 export function useMascotas() {

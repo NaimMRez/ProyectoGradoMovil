@@ -91,6 +91,19 @@ const perfilSchema = z.object({
     .transform((v) => v || null),
 });
 
+/**
+ * Cambiar la contraseña.
+ *
+ * Pide la actual, y por eso es un flujo aparte y no un campo del perfil: sin
+ * esa comprobación, cualquiera que agarre un teléfono desbloqueado se queda
+ * con la cuenta. El token sigue valiendo después — lleva el id, no la clave —,
+ * así que no hay que volver a entrar.
+ */
+const claveSchema = z.object({
+  actual: z.string().min(1, 'Ingresa tu contraseña actual'),
+  nueva: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres').max(72),
+});
+
 const loginSchema = z.object({
   correo: z.email().toLowerCase().trim(),
   clave: z.string().min(1),
@@ -198,6 +211,39 @@ rutasAuth.patch(
     });
 
     res.json({ datos: serializarUsuario(usuario), toast: 'Perfil actualizado' });
+  }),
+);
+
+rutasAuth.patch(
+  '/password',
+  exigirSesion,
+  validar(claveSchema),
+  asincrono(async (req, res) => {
+    const { usuarioId } = sesionDe(req);
+    const { actual, nueva } = req.body as z.infer<typeof claveSchema>;
+
+    const usuario = await prisma.usuario.findUnique({
+      where: { id: usuarioId },
+      select: { claveHash: true },
+    });
+    if (!usuario) throw errorNoAutenticado('Tu cuenta ya no existe');
+
+    if (!(await bcrypt.compare(actual, usuario.claveHash))) {
+      throw errorNoAutenticado('Tu contraseña actual no es correcta');
+    }
+
+    // Repetir la misma no es un error del sistema, pero sí una operación que
+    // no hace nada: decirlo es más útil que un "listo" que no cambió nada.
+    if (await bcrypt.compare(nueva, usuario.claveHash)) {
+      throw errorConflicto('La contraseña nueva tiene que ser distinta de la actual');
+    }
+
+    await prisma.usuario.update({
+      where: { id: usuarioId },
+      data: { claveHash: await bcrypt.hash(nueva, RONDAS) },
+    });
+
+    res.json({ datos: null, toast: 'Contraseña actualizada' });
   }),
 );
 

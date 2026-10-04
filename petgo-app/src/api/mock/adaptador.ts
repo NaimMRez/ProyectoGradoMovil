@@ -177,6 +177,32 @@ export async function actualizarPerfil(
   return esperar({ usuario, toast: 'Perfil actualizado' });
 }
 
+export async function cambiarClave(
+  id: string,
+  actual: string,
+  nueva: string,
+): Promise<{ toast: string }> {
+  // El adaptador no cifra nada: guarda la contraseña en claro en el mismo mapa
+  // que usa para el login simulado. El backend sí la compara con bcrypt.
+  const entrada = Object.entries(CREDENCIALES).find(([, c]) => c.usuarioId === id);
+  if (!entrada) throw new ErrorApi('Tu cuenta ya no existe', 'servidor', 401);
+
+  const [correo, cuenta] = entrada;
+  if (cuenta.clave !== actual) {
+    throw new ErrorApi('Tu contraseña actual no es correcta', 'servidor', 401);
+  }
+  if (cuenta.clave === nueva) {
+    throw new ErrorApi(
+      'La contraseña nueva tiene que ser distinta de la actual',
+      'servidor',
+      409,
+    );
+  }
+
+  CREDENCIALES[correo] = { ...cuenta, clave: nueva };
+  return esperar({ toast: 'Contraseña actualizada' });
+}
+
 // ── Mascotas ────────────────────────────────────────────────────────────────
 
 export async function listarMascotas(duenoId: string): Promise<Mascota[]> {

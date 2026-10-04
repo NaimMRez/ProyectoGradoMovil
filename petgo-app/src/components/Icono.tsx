@@ -24,7 +24,7 @@ export type NombreIcono =
   | 'send' | 'settings' | 'timeline' | 'tune'
   // Añadidos para los estados que el handoff nunca diseñó.
   | 'error_outline' | 'wifi_off' | 'refresh' | 'location_off' | 'search_off'
-  | 'inbox' | 'photo_camera' | 'arrow_forward' | 'more_horiz' | 'logout';
+  | 'inbox' | 'photo_camera' | 'arrow_forward' | 'more_horiz' | 'logout' | 'lock';
 
 export type IconoProps = {
   nombre: NombreIcono;

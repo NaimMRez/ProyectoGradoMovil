@@ -139,6 +139,16 @@ export function actualizarPerfil(
   }));
 }
 
+export function cambiarClave(
+  _id: string,
+  actual: string,
+  nueva: string,
+): Promise<{ toast: string }> {
+  return pedir<Sobre<null>>('PATCH', '/auth/password', { actual, nueva }).then((r) => ({
+    toast: r.toast,
+  }));
+}
+
 // ── Mascotas ────────────────────────────────────────────────────────────────
 
 export function listarMascotas(_duenoId: string): Promise<Mascota[]> {

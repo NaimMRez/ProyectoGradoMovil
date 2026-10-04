@@ -196,6 +196,11 @@ export function Perfil() {
           etiqueta="Editar perfil"
           onPress={() => router.push('/perfil/editar')}
         />
+        <FilaAccion
+          icono="lock"
+          etiqueta="Cambiar contraseña"
+          onPress={() => router.push('/perfil/clave')}
+        />
         <FilaAccion icono="settings" etiqueta="Configuración" onPress={pendiente('La configuración')} />
         <FilaAccion icono="help" etiqueta="Ayuda" onPress={pendiente('La ayuda')} ultima />
       </Card>
