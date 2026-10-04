@@ -191,7 +191,11 @@ export function Perfil() {
         radioTarjeta={radio.xxl}
         style={{ paddingHorizontal: espacio['3xl'], marginTop: espacio.xxl }}
       >
-        <FilaAccion icono="edit" etiqueta="Editar perfil" onPress={pendiente('La edición de perfil')} />
+        <FilaAccion
+          icono="edit"
+          etiqueta="Editar perfil"
+          onPress={() => router.push('/perfil/editar')}
+        />
         <FilaAccion icono="settings" etiqueta="Configuración" onPress={pendiente('La configuración')} />
         <FilaAccion icono="help" etiqueta="Ayuda" onPress={pendiente('La ayuda')} ultima />
       </Card>

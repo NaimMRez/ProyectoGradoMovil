@@ -11,6 +11,7 @@ import { useToast } from '../estado/toast';
 import {
   ErrorApi,
   type DatosMascota,
+  type DatosPerfil,
   type Filtros,
   type Rol,
   type Sexo,
@@ -59,6 +60,31 @@ function useInvalidarSolicitud() {
       void cliente.invalidateQueries({ queryKey: claves.interesados(solicitudId) });
     }
   };
+}
+
+/**
+ * Guardar el perfil.
+ *
+ * Además de la petición, refresca la sesión: el nombre, la foto y la zona se
+ * leen de ahí en media app, así que sin esto el usuario guardaría sus cambios
+ * y los seguiría viendo viejos hasta volver a entrar.
+ */
+export function useActualizarPerfil() {
+  const { usuario, refrescar } = useSesion();
+  const { mostrar } = useToast();
+
+  return useMutation({
+    mutationFn: (datos: DatosPerfil) => api.actualizarPerfil(usuario!.id, datos),
+    onSuccess: async ({ usuario: nuevo, toast }) => {
+      await refrescar(nuevo);
+      mostrar(toast);
+    },
+    onError: (error) => {
+      mostrar(error instanceof ErrorApi ? error.message : 'No pudimos guardar tu perfil', {
+        tono: 'aviso',
+      });
+    },
+  });
 }
 
 // ── Mascotas ────────────────────────────────────────────────────────────────

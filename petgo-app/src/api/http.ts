@@ -4,6 +4,7 @@ import {
   ErrorApi,
   type Conversacion,
   type DatosMascota,
+  type DatosPerfil,
   type Filtros,
   type Interesado,
   type Mascota,
@@ -126,6 +127,16 @@ export async function registrar(datos: {
   );
   await guardarToken(nuevo);
   return usuario;
+}
+
+export function actualizarPerfil(
+  _id: string,
+  datos: DatosPerfil,
+): Promise<{ usuario: Usuario; toast: string }> {
+  return pedir<Sobre<Usuario>>('PATCH', '/auth/me', datos).then((r) => ({
+    usuario: r.datos,
+    toast: r.toast,
+  }));
 }
 
 // ── Mascotas ────────────────────────────────────────────────────────────────

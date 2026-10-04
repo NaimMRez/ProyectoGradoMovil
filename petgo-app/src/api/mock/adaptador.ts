@@ -10,6 +10,7 @@ import {
   ErrorApi,
   type Conversacion,
   type DatosMascota,
+  type DatosPerfil,
   type EstadoServicio,
   type Filtros,
   type Interesado,
@@ -147,6 +148,33 @@ export async function registrar(datos: {
   };
   USUARIOS.push(nuevo);
   return esperar(nuevo);
+}
+
+export async function actualizarPerfil(
+  id: string,
+  datos: DatosPerfil,
+): Promise<{ usuario: Usuario; toast: string }> {
+  const indice = USUARIOS.findIndex((u) => u.id === id);
+  if (indice === -1) throw new ErrorApi('Tu cuenta ya no existe', 'servidor', 401);
+
+  const correo = datos.correo.trim().toLowerCase();
+  if (USUARIOS.some((u) => u.id !== id && u.correo === correo)) {
+    throw new ErrorApi('Ese correo ya está registrado', 'servidor', 409);
+  }
+
+  const nombre = datos.nombre.trim();
+  const usuario: Usuario = {
+    ...USUARIOS[indice],
+    nombre,
+    primerNombre: nombre.split(/\s+/)[0] || nombre,
+    correo,
+    telefono: datos.telefono.trim(),
+    zona: datos.zona.trim(),
+    fotoUrl: datos.fotoUrl ?? null,
+  };
+
+  USUARIOS[indice] = usuario;
+  return esperar({ usuario, toast: 'Perfil actualizado' });
 }
 
 // ── Mascotas ────────────────────────────────────────────────────────────────

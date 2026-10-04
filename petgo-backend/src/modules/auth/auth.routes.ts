@@ -69,6 +69,28 @@ const registroSchema = z.object({
   rol: z.enum(Rol),
 });
 
+/**
+ * Lo que se puede cambiar del perfil.
+ *
+ * **No está el rol**, por lo que explica la cabecera de este archivo. Tampoco
+ * la contraseña: cambiarla pide la actual y es otro flujo, no un campo más de
+ * un formulario que se guarda entero.
+ *
+ * El correo sí, porque es un dato del perfil que la app enseña — pero es
+ * además con el que se inicia sesión, así que la pantalla lo avisa y un
+ * duplicado se rechaza igual que en el registro.
+ */
+const perfilSchema = z.object({
+  nombre: z.string().trim().min(2, 'Ingresa tu nombre completo').max(80),
+  correo: z.email('Ingresa un correo electrónico válido').toLowerCase().trim(),
+  telefono: z.string().trim().min(6, 'Ingresa tu número telefónico').max(24),
+  zona: z.string().trim().min(1, 'Indica tu zona').max(80),
+  fotoUrl: z
+    .union([z.url().max(500), z.literal('')])
+    .nullish()
+    .transform((v) => v || null),
+});
+
 const loginSchema = z.object({
   correo: z.email().toLowerCase().trim(),
   clave: z.string().min(1),
@@ -150,6 +172,32 @@ rutasAuth.get(
     if (!usuario) throw errorNoAutenticado('Tu cuenta ya no existe');
 
     res.json(serializarUsuario(usuario));
+  }),
+);
+
+rutasAuth.patch(
+  '/me',
+  exigirSesion,
+  validar(perfilSchema),
+  asincrono(async (req, res) => {
+    const { usuarioId } = sesionDe(req);
+    const datos = req.body as z.infer<typeof perfilSchema>;
+
+    // El correo es único. Comprobarlo antes de escribir da un 409 con un
+    // mensaje que la app puede enseñar, en vez del error en crudo de Postgres.
+    const ocupado = await prisma.usuario.findFirst({
+      where: { correo: datos.correo, NOT: { id: usuarioId } },
+      select: { id: true },
+    });
+    if (ocupado) throw errorConflicto('Ese correo ya está registrado');
+
+    const usuario = await prisma.usuario.update({
+      where: { id: usuarioId },
+      data: datos,
+      select: CAMPOS_PUBLICOS,
+    });
+
+    res.json({ datos: serializarUsuario(usuario), toast: 'Perfil actualizado' });
   }),
 );
 

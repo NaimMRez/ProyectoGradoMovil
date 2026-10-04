@@ -27,6 +27,15 @@ type ContextoSesion = {
     rol: Rol;
   }) => Promise<Usuario>;
   salir: () => Promise<void>;
+  /**
+   * Cambia el usuario guardado sin volver a autenticar.
+   *
+   * La edición de perfil lo necesita: el nombre, la foto y la zona se leen de
+   * aquí en media app — la cabecera del inicio, el avatar del perfil, el
+   * saludo —, así que si la sesión no se refresca, el usuario guarda sus
+   * cambios y los sigue viendo viejos hasta que cierra y vuelve a entrar.
+   */
+  refrescar: (usuario: Usuario) => Promise<void>;
 };
 
 const Contexto = createContext<ContextoSesion | null>(null);
@@ -95,9 +104,16 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
     await Promise.all([AsyncStorage.removeItem(CLAVE_ALMACEN), olvidarToken()]);
   }, []);
 
+  const refrescar = useCallback<ContextoSesion['refrescar']>(
+    async (nuevo) => {
+      await guardar(nuevo);
+    },
+    [guardar],
+  );
+
   const valor = useMemo(
-    () => ({ usuario, cargando, entrar, registrarse, salir }),
-    [usuario, cargando, entrar, registrarse, salir],
+    () => ({ usuario, cargando, entrar, registrarse, salir, refrescar }),
+    [usuario, cargando, entrar, registrarse, salir, refrescar],
   );
 
   return <Contexto.Provider value={valor}>{children}</Contexto.Provider>;

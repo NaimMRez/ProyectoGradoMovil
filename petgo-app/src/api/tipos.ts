@@ -41,6 +41,15 @@ export type Usuario = {
   rolEtiqueta: string;
 };
 
+/** Lo que viaja al editar el perfil. Sin rol ni contraseña: ver `auth.routes.ts`. */
+export type DatosPerfil = {
+  nombre: string;
+  correo: string;
+  telefono: string;
+  zona: string;
+  fotoUrl?: string | null;
+};
+
 /** Lo que viaja al crear o editar una mascota. Sin `id` ni etiquetas. */
 export type DatosMascota = {
   nombre: string;
