@@ -23,7 +23,8 @@ export type ClaveError =
   | 'ubicacion'
   | 'yaTomada'
   | 'servidor'
-  | 'noEncontrada';
+  | 'noEncontrada'
+  | 'mascotaNoEncontrada';
 
 type Preset = {
   icono: NombreIcono;
@@ -60,6 +61,12 @@ const PRESETS: Record<ClaveError, Preset> = {
     cuerpo:
       'El error es nuestro, no tuyo. Vuelve a intentarlo en un momento.',
     accion: 'Reintentar',
+  },
+  mascotaNoEncontrada: {
+    icono: 'search_off',
+    titulo: 'No encontramos esta mascota',
+    cuerpo: 'Puede que la hayas eliminado desde otro dispositivo.',
+    accion: 'Volver',
   },
   noEncontrada: {
     icono: 'search_off',

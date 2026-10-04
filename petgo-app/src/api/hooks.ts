@@ -8,7 +8,14 @@ import {
 import { api } from './client';
 import { useSesion, useUsuario } from '../estado/sesion';
 import { useToast } from '../estado/toast';
-import { ErrorApi, type Filtros, type Rol, type Sexo, type Tamano } from './tipos';
+import {
+  ErrorApi,
+  type DatosMascota,
+  type Filtros,
+  type Rol,
+  type Sexo,
+  type Tamano,
+} from './tipos';
 import type { Punto } from '../utiles/geo';
 import { HAY_TIEMPO_REAL_REMOTO, tiempoReal } from './tiempoReal';
 
@@ -86,6 +93,26 @@ export function useCrearMascota() {
     },
     onError: (error) => {
       mostrar(error instanceof ErrorApi ? error.message : 'No pudimos guardar la mascota', {
+        tono: 'aviso',
+      });
+    },
+  });
+}
+
+export function useActualizarMascota() {
+  const usuario = useUsuario();
+  const cliente = useQueryClient();
+  const { mostrar } = useToast();
+
+  return useMutation({
+    mutationFn: ({ id, datos }: { id: string; datos: DatosMascota }) =>
+      api.actualizarMascota(id, datos),
+    onSuccess: ({ toast }) => {
+      void cliente.invalidateQueries({ queryKey: claves.mascotas(usuario.id) });
+      mostrar(toast);
+    },
+    onError: (error) => {
+      mostrar(error instanceof ErrorApi ? error.message : 'No pudimos guardar los cambios', {
         tono: 'aviso',
       });
     },

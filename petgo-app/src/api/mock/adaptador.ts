@@ -9,6 +9,7 @@ import {
 import {
   ErrorApi,
   type Conversacion,
+  type DatosMascota,
   type EstadoServicio,
   type Filtros,
   type Interesado,
@@ -192,6 +193,38 @@ export async function crearMascota(
 
   bd.mascotas.push(mascota);
   return esperar({ mascota, toast: `«${nombre}» se agregó a tus mascotas` });
+}
+
+export async function actualizarMascota(
+  id: string,
+  datos: DatosMascota,
+): Promise<{ mascota: Mascota; toast: string }> {
+  const indice = bd.mascotas.findIndex((m) => m.id === id);
+  if (indice === -1) throw new ErrorApi('No encontramos esa mascota', 'servidor', 404);
+
+  const nombre = datos.nombre.trim();
+  if (!nombre) throw new ErrorApi('Ingresa el nombre de tu mascota', 'servidor', 422);
+
+  // Los mismos respaldos que al crear: un campo vaciado no deja un hueco.
+  const raza = datos.raza.trim() || 'Mestizo';
+  const edad = datos.edad.trim() || '—';
+  const peso = datos.peso.trim() || '—';
+
+  const mascota: Mascota = {
+    ...bd.mascotas[indice],
+    nombre,
+    raza,
+    edad,
+    sexo: datos.sexo,
+    tamano: datos.tamano,
+    peso,
+    notas: datos.notas.trim(),
+    fotoUrl: datos.fotoUrl ?? null,
+    resumenEtiqueta: `${raza} · ${edad}`,
+  };
+
+  bd.mascotas[indice] = mascota;
+  return esperar({ mascota, toast: 'Mascota actualizada' });
 }
 
 // ── Solicitudes ─────────────────────────────────────────────────────────────

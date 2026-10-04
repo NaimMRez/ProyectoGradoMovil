@@ -3,6 +3,7 @@ import { URL_BASE } from './config';
 import {
   ErrorApi,
   type Conversacion,
+  type DatosMascota,
   type Filtros,
   type Interesado,
   type Mascota,
@@ -149,6 +150,16 @@ export function crearMascota(
   },
 ): Promise<{ mascota: Mascota; toast: string }> {
   return pedir<Sobre<Mascota>>('POST', '/pets', datos).then((r) => ({
+    mascota: r.datos,
+    toast: r.toast,
+  }));
+}
+
+export function actualizarMascota(
+  id: string,
+  datos: DatosMascota,
+): Promise<{ mascota: Mascota; toast: string }> {
+  return pedir<Sobre<Mascota>>('PATCH', `/pets/${id}`, datos).then((r) => ({
     mascota: r.datos,
     toast: r.toast,
   }));

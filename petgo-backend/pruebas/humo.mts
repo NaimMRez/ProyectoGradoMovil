@@ -243,6 +243,38 @@ async function correr() {
   assert.equal(sexoInvalido.estado, 400);
   paso('un sexo que no existe se sigue rechazando con 400');
 
+  // Editarla manda el mismo cuerpo que el alta, etiquetas incluidas.
+  const editada = await pedir<{ datos: { nombre: string; sexo: string; tamano: string } }>(
+    'PATCH',
+    `/pets/${mascotaApp.cuerpo.datos.id}`,
+    {
+      token: camila,
+      cuerpo: {
+        nombre: 'Prueba editada',
+        raza: 'Border collie',
+        edad: '4',
+        sexo: 'Hembra',
+        tamano: 'Grande',
+        peso: '22',
+        notas: 'Tira de la correa al principio',
+        fotoUrl: '',
+      },
+    },
+  );
+  assert.equal(editada.estado, 200, JSON.stringify(editada.cuerpo));
+  assert.equal(editada.cuerpo.datos.nombre, 'Prueba editada');
+  assert.equal(editada.cuerpo.datos.sexo, 'Hembra');
+  assert.equal(editada.cuerpo.datos.tamano, 'Grande');
+  paso('y se edita con las mismas etiquetas, incluido el cambio de sexo y tamaño');
+
+  const ajena = await pedir<Error_>('PATCH', `/pets/${mascotaApp.cuerpo.datos.id}`, {
+    // La cuenta recién registrada arriba: otro usuario cualquiera.
+    token: registro.cuerpo.token,
+    cuerpo: { nombre: 'Secuestrada' },
+  });
+  assert.equal(ajena.estado, 404, 'un cuidador no puede editar la mascota de otro');
+  paso('editar una mascota ajena devuelve 404');
+
   // No debe quedar en la base: la prueba limpia lo suyo.
   const borrada = await pedir<unknown>('DELETE', `/pets/${mascotaApp.cuerpo.datos.id}`, {
     token: camila,

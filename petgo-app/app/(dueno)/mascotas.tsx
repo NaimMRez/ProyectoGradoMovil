@@ -14,7 +14,6 @@ import { ListaSkeleton, SkeletonMascota } from '../../src/components/Skeleton';
 import Texto from '../../src/components/Texto';
 import { useMascotas } from '../../src/api/hooks';
 import { plural } from '../../src/api/mock/formato';
-import { useToast } from '../../src/estado/toast';
 import type { Mascota } from '../../src/api/tipos';
 import { borde, superficie, texto, verde } from '../../src/theme/colors';
 import { espacio, radio } from '../../src/theme/layout';
@@ -70,7 +69,6 @@ function TarjetaMascota({ mascota, onEditar }: { mascota: Mascota; onEditar: () 
 
 export default function MisMascotas() {
   const insets = useSafeAreaInsets();
-  const { mostrar } = useToast();
   const consulta = useMascotas();
 
   return (
@@ -99,9 +97,7 @@ export default function MisMascotas() {
               <TarjetaMascota
                 key={mascota.id}
                 mascota={mascota}
-                onEditar={() =>
-                  mostrar('La edición de mascotas todavía no está disponible', { tono: 'aviso' })
-                }
+                onEditar={() => router.push(`/mascota/editar/${mascota.id}`)}
               />
             ))}
 

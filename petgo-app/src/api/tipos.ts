@@ -41,6 +41,18 @@ export type Usuario = {
   rolEtiqueta: string;
 };
 
+/** Lo que viaja al crear o editar una mascota. Sin `id` ni etiquetas. */
+export type DatosMascota = {
+  nombre: string;
+  raza: string;
+  edad: string;
+  sexo: Sexo;
+  tamano: Tamano;
+  peso: string;
+  notas: string;
+  fotoUrl?: string | null;
+};
+
 export type Sexo = 'Macho' | 'Hembra';
 export type Tamano = 'Pequeño' | 'Mediano' | 'Grande';
 
