@@ -231,7 +231,12 @@ export function solicitudesCercanas(
   return pedir<Solicitud[]>('GET', `/requests/cercanas?${parametros.toString()}`);
 }
 
-export function obtenerSolicitud(id: string, _rol: Rol): Promise<Solicitud> {
+export function obtenerSolicitud(
+  id: string,
+  _rol: Rol,
+  _usuarioId: string,
+): Promise<Solicitud> {
+  // El servidor sabe quién pregunta por el token: `yaMeOfreci` lo decide él.
   return pedir<Solicitud>('GET', `/requests/${id}`);
 }
 

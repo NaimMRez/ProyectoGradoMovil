@@ -23,6 +23,7 @@ export type ClaveError =
   | 'red'
   | 'ubicacion'
   | 'yaTomada'
+  | 'yaOfrecido'
   | 'servidor'
   | 'noEncontrada'
   | 'validacion'

@@ -168,6 +168,14 @@ export type OpcionesSolicitud = {
    */
   metros?: number | null;
   ahora?: Date;
+  /**
+   * Si quien pide ya se ofreció a esta solicitud.
+   *
+   * Lo decide la consulta, no el serializador: sólo quien construyó la query
+   * sabe para qué cuidador se está leyendo. Donde no se sepa va `false`, que
+   * es lo correcto para el dueño — él no se ofrece a lo suyo.
+   */
+  yaMeOfreci?: boolean;
 };
 
 export function serializarSolicitud(fila: SolicitudFila, opciones: OpcionesSolicitud = {}) {
@@ -181,6 +189,7 @@ export function serializarSolicitud(fila: SolicitudFila, opciones: OpcionesSolic
     codigo: codigoSolicitud(fila.codigo),
     estado: fila.estado,
     estadoEtiqueta: ETIQUETA_ESTADO[fila.estado],
+    yaMeOfreci: opciones.yaMeOfreci ?? false,
     awaitingConfirmation: fila.awaitingConfirmation,
 
     duenoId: fila.duenoId,

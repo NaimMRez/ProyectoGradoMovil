@@ -78,12 +78,20 @@ export function puedeCancelar(solicitud: Solicitud): boolean {
   return !esTerminal(solicitud.estado);
 }
 
-/** El cuidador se ofrece sólo a lo que sigue publicado y no es suyo. */
+/**
+ * El cuidador se ofrece sólo a lo que sigue publicado, no es suyo y no ha
+ * ofrecido ya.
+ *
+ * Lo último lo decide el servidor y viaja en la solicitud, no se deduce aquí:
+ * la app no tiene la lista de intereses, y aunque la tuviera, al reabrir la
+ * pantalla el botón volvería a aparecer activo.
+ */
 export function puedeManifestarInteres(solicitud: Solicitud, usuarioId: string): boolean {
   return (
     solicitud.estado === 'publicada' &&
     !solicitud.cuidadorId &&
-    solicitud.duenoId !== usuarioId
+    solicitud.duenoId !== usuarioId &&
+    !solicitud.yaMeOfreci
   );
 }
 

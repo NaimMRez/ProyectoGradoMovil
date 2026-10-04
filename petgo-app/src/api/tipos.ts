@@ -97,6 +97,8 @@ export type Solicitud = {
   estado: EstadoServicio;
   /** "En proceso". */
   estadoEtiqueta: string;
+  /** Si quien pide ya se ofreció. Siempre `false` para el dueño. */
+  yaMeOfreci: boolean;
   /**
    * El cuidador marcó el fin del paseo y falta que el dueño cierre el
    * servicio. Mientras esté activa, el cuidador no puede avanzar más.

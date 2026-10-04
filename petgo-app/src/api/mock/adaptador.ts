@@ -391,12 +391,20 @@ export async function solicitudesCercanas(
   return esperar(resultado);
 }
 
-export async function obtenerSolicitud(id: string, rol: Rol): Promise<Solicitud> {
+export async function obtenerSolicitud(
+  id: string,
+  rol: Rol,
+  usuarioId: string,
+): Promise<Solicitud> {
   const cruda = buscarSolicitud(id);
   return esperar(
     serializarSolicitud(cruda, {
       conDistancia: rol === 'cuidador',
       interesados: contarIntereses(id),
+      // Aquí hay que buscarlo a mano; el backend lo resuelve en la consulta.
+      yaMeOfreci: bd.intereses.some(
+        (i) => i.solicitudId === id && i.cuidadorId === usuarioId,
+      ),
     }),
   );
 }

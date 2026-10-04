@@ -115,6 +115,19 @@ export default function DetalleSolicitud() {
 
   const puedeOfrecerse = !esDueno && puedeManifestarInteres(solicitud, usuario.id);
 
+  /**
+   * Ya se ofreció y la solicitud sigue libre.
+   *
+   * No basta con `solicitud.yaMeOfreci`: si entre medias el dueño eligió a
+   * otro, lo que toca decir es que ya tiene cuidador, no que el aviso está
+   * enviado. Por eso se exige también que siga publicada y sin asignar.
+   */
+  const yaSeOfrecio =
+    !esDueno &&
+    solicitud.yaMeOfreci &&
+    solicitud.estado === 'publicada' &&
+    !solicitud.cuidadorId;
+
   return (
     <View style={{ flex: 1, backgroundColor: superficie.app }}>
       <ScrollView
@@ -330,7 +343,52 @@ export default function DetalleSolicitud() {
 
           {/* ── Acciones ────────────────────────────────────────────────── */}
           <View style={{ flexDirection: 'row', gap: espacio.lg, marginTop: espacio.md }}>
-            {puedeOfrecerse ? (
+            {yaSeOfrecio ? (
+              <>
+              {/* Un botón apagado y nada más dejaría al cuidador sin saber si
+                  su toque llegó. El aviso es el acuse de recibo. Y el atajo de
+                  contacto se queda: haberse ofrecido no quita las ganas de
+                  escribirle al dueño. */}
+              <Card
+                nivel="flat"
+                style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: espacio.lg,
+                  // Sin borde: `borde.aviso` sobre `superficie.aviso` da
+                  // 1,02 de contraste, o sea que no se ve. El panel ya se
+                  // separa del fondo por su propio relleno.
+                  backgroundColor: superficie.aviso,
+                  paddingVertical: espacio.xxl,
+                  paddingHorizontal: espacio['3xl'],
+                }}
+              >
+                <Icono nombre="check_circle" tamano={20} color={verde.primario} />
+                <View style={{ flex: 1, gap: espacio.xxs }}>
+                  <Texto variante="nombreS" color={texto.fuerte}>
+                    Ya enviaste tu interés
+                  </Texto>
+                  <Texto variante="meta" color={texto.terciario} style={{ lineHeight: 17 }}>
+                    El dueño ya recibió tu aviso. Si te elige, te llega una
+                    notificación.
+                  </Texto>
+                </View>
+              </Card>
+                <BotonIcono
+                  icono="chat_bubble"
+                  lado={56}
+                  tamanoIcono={20}
+                  radioBoton={radio.xl}
+                  fondo={superficie.tarjeta}
+                  colorBorde={borde.suave}
+                  color={verde.texto}
+                  onPress={() => setSheetContacto(true)}
+                  accessibilityLabel="Contactar"
+                  style={{ height: 56 }}
+                />
+              </>
+            ) : puedeOfrecerse ? (
               <>
                 <Button
                   titulo="Estoy interesado"

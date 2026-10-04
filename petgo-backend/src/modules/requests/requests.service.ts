@@ -15,6 +15,7 @@ import {
   buscarCercanas,
   buscarParaReglas,
   buscarPorId,
+  buscarPorIdPara,
   hidratarEnOrden,
 } from './requests.repository.js';
 import { serializarSolicitud, type SolicitudSerializada } from './requests.serializer.js';
@@ -101,7 +102,7 @@ export async function obtener(
   id: string,
   usuarioId: string,
 ): Promise<SolicitudSerializada> {
-  const fila = await buscarPorId(id);
+  const fila = await buscarPorIdPara(id, usuarioId);
   if (!fila) throw errorNoEncontrado('No encontramos esta solicitud');
 
   const esParte = papelEn(fila, usuarioId) !== null;
@@ -111,7 +112,7 @@ export async function obtener(
     throw errorProhibido('Esta solicitud ya no está disponible');
   }
 
-  return serializarSolicitud(fila);
+  return serializarSolicitud(fila, { yaMeOfreci: fila.intereses.length > 0 });
 }
 
 // ── Crear ───────────────────────────────────────────────────────────────────

@@ -111,6 +111,14 @@ ok('el marcador activo se separa del resto', LIMA, MENTA, SUP_MIN);
 // una base de mapa muy clara.
 ok('el aro del punto de recogida', TARJETA, LIMA, SUP_MIN);
 
+console.log('── AVISO DE INTERÉS YA ENVIADO ──');
+// Va en el pie del detalle, sobre el panel de apoyo, y es lo que sustituye al
+// botón cuando el cuidador ya se ofreció.
+ok('título del aviso', val('texto', 'fuerte'), GRIS, TEXTO_MIN);
+ok('cuerpo del aviso', val('texto', 'terciario'), GRIS, TEXTO_MIN);
+// Sin borde, lo que tiene que separarlo del fondo es su propio relleno.
+ok('el panel se separa de la tarjeta', GRIS, TARJETA, SUP_MIN);
+
 console.log('── BOTÓN DE QUITAR LA FOTO ──');
 // Va encima de la foto de la mascota, así que debajo puede haber cualquier
 // color: el disco verde profundo es lo que garantiza que la ✕ se lea siempre,

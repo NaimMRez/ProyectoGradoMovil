@@ -18,6 +18,19 @@ export const INCLUIR_SOLICITUD = {
 } satisfies Prisma.SolicitudInclude;
 
 /**
+ * Lo mismo, más el interés de un cuidador concreto.
+ *
+ * Trae como mucho una fila — hay un índice único por (solicitud, cuidador) —,
+ * y sirve para que el detalle pueda decirle al cuidador que ya se ofreció. Sin
+ * esto, su botón vuelve a aparecer activo cada vez que abre la pantalla.
+ */
+export const incluirSolicitudPara = (cuidadorId: string) =>
+  ({
+    ...INCLUIR_SOLICITUD,
+    intereses: { where: { cuidadorId }, select: { id: true }, take: 1 },
+  }) satisfies Prisma.SolicitudInclude;
+
+/**
  * Solicitudes publicadas dentro del radio, ordenadas por cercanía.
  *
  * Tres detalles de PostGIS que hay que respetar, y que fallan en silencio si se
@@ -114,6 +127,21 @@ export async function hidratarEnOrden(ids: readonly string[]) {
 /** Una solicitud con todo lo que la app necesita, o `null`. */
 export function buscarPorId(id: string) {
   return prisma.solicitud.findUnique({ where: { id }, include: INCLUIR_SOLICITUD });
+}
+
+/**
+ * Lo mismo, visto por un usuario concreto: añade su propio interés.
+ *
+ * Es una función aparte y no un parámetro opcional de `buscarPorId` para que
+ * el tipo de vuelta sea exacto. Con un `include` condicional, TypeScript
+ * devuelve la unión de las dos formas y `intereses` deja de existir para el
+ * que la usa.
+ */
+export function buscarPorIdPara(id: string, usuarioId: string) {
+  return prisma.solicitud.findUnique({
+    where: { id },
+    include: incluirSolicitudPara(usuarioId),
+  });
 }
 
 /** Sólo los campos que hacen falta para decidir una transición de estado. */

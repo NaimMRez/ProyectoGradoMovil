@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { EstadoServicio, TipoNotificacion } from '../../generated/prisma/enums.js';
 import { prisma } from '../../lib/prisma.js';
-import { asincrono, errorNoEncontrado } from '../../lib/errores.js';
+import { asincrono, errorConflicto, errorNoEncontrado } from '../../lib/errores.js';
 import {
   codigoSolicitud,
   distanciaLarga,
@@ -138,9 +138,21 @@ rutasIntereses.post(
 
     const nombres = unirNombres(solicitud.mascotas.map((p) => p.mascota.nombre));
 
+    // Ofrecerse dos veces no es un error, pero tampoco es un hecho nuevo: el
+    // dueño ya lo sabe. Sin esta comprobación, cada toque del botón le dejaba
+    // otra notificación idéntica en la bandeja.
+    const yaOfrecido = await prisma.interes.findUnique({
+      where: { solicitudId_cuidadorId: { solicitudId, cuidadorId: usuarioId } },
+      select: { id: true },
+    });
+
+    if (yaOfrecido) {
+      throw errorConflicto('Ya le enviaste tu interés al dueño', 'yaOfrecido');
+    }
+
     await prisma.$transaction(async (tx) => {
-      // `upsert` y no `create`: si el cuidador vuelve a pulsar, se actualiza su
-      // mensaje en vez de reventar contra el índice único.
+      // `upsert` y no `create`: el índice único es la última defensa si dos
+      // toques llegan a la vez y los dos pasan la comprobación de arriba.
       await tx.interes.upsert({
         where: { solicitudId_cuidadorId: { solicitudId, cuidadorId: usuarioId } },
         create: { solicitudId, cuidadorId: usuarioId, mensaje: datos.mensaje, metros },

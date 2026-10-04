@@ -212,7 +212,7 @@ export function useSolicitud(id: string | undefined, opciones?: { enabled?: bool
   const usuario = useUsuario();
   return useQuery({
     queryKey: claves.solicitud(id ?? ''),
-    queryFn: () => api.obtenerSolicitud(id!, usuario.rol),
+    queryFn: () => api.obtenerSolicitud(id!, usuario.rol, usuario.id),
     enabled: Boolean(id) && (opciones?.enabled ?? true),
   });
 }

@@ -481,6 +481,8 @@ export function serializarSolicitud(
      * misma consulta que filtra por radio.
      */
     metros?: number;
+    /** Si quien pide ya se ofreció. Lo sabe el adaptador, no el seed. */
+    yaMeOfreci?: boolean;
   } = {},
 ): Solicitud {
   const mascotas = mascotasPorId(cruda.mascotaIds);
@@ -494,6 +496,7 @@ export function serializarSolicitud(
     codigo: cruda.codigo,
     estado: cruda.estado,
     estadoEtiqueta: ETIQUETA_ESTADO[cruda.estado],
+    yaMeOfreci: opciones.yaMeOfreci ?? false,
     awaitingConfirmation: cruda.awaitingConfirmation,
     duenoId: cruda.duenoId,
     cuidadorId: cruda.cuidadorId,
