@@ -275,10 +275,10 @@ export default function RegistrarMascota() {
                   style={{ flex: 1.4 }}
                 />
                 <Campo
-                  etiqueta="Edad"
+                  etiqueta="Edad (años)"
                   value={edad}
                   onChangeText={setEdad}
-                  placeholder="3 años"
+                  placeholder="3"
                   style={{ flex: 1 }}
                 />
               </View>
@@ -327,10 +327,10 @@ export default function RegistrarMascota() {
               </Texto>
 
               <Campo
-                etiqueta="Peso aproximado"
+                etiqueta="Peso aproximado (kg)"
                 value={peso}
                 onChangeText={setPeso}
-                placeholder="18 kg"
+                placeholder="18"
               />
 
               <Campo
