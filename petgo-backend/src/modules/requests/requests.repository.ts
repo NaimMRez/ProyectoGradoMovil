@@ -24,10 +24,13 @@ export const INCLUIR_SOLICITUD = {
  * y sirve para que el detalle pueda decirle al cuidador que ya se ofreció. Sin
  * esto, su botón vuelve a aparecer activo cada vez que abre la pantalla.
  */
-export const incluirSolicitudPara = (cuidadorId: string) =>
+export const incluirSolicitudPara = (_cuidadorId: string) =>
   ({
     ...INCLUIR_SOLICITUD,
-    intereses: { where: { cuidadorId }, select: { id: true }, take: 1 },
+    // Todos, no sólo el suyo: el detalle necesita además el hilo del cuidador
+    // asignado, que es por donde entran las dos partes al chat del servicio.
+    // Son como mucho un puñado de filas de dos columnas.
+    intereses: { select: { id: true, cuidadorId: true } },
   }) satisfies Prisma.SolicitudInclude;
 
 /**

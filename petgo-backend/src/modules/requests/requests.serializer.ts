@@ -176,6 +176,16 @@ export type OpcionesSolicitud = {
    * es lo correcto para el dueño — él no se ofrece a lo suyo.
    */
   yaMeOfreci?: boolean;
+  /** El hilo del que pide, si se ofreció. Es por donde entra a su chat. */
+  miInteresId?: string | null;
+  /**
+   * El hilo con el cuidador asignado, si lo hay.
+   *
+   * Lo usan las dos partes para entrar al chat del servicio en marcha. Antes
+   * ese chat se abría con el id de la solicitud, que era lo mismo mientras el
+   * hilo colgaba de ella; ahora cuelga del interés y hay que decir cuál.
+   */
+  hiloId?: string | null;
 };
 
 export function serializarSolicitud(fila: SolicitudFila, opciones: OpcionesSolicitud = {}) {
@@ -190,6 +200,8 @@ export function serializarSolicitud(fila: SolicitudFila, opciones: OpcionesSolic
     estado: fila.estado,
     estadoEtiqueta: ETIQUETA_ESTADO[fila.estado],
     yaMeOfreci: opciones.yaMeOfreci ?? false,
+    miInteresId: opciones.miInteresId ?? null,
+    hiloId: opciones.hiloId ?? null,
     awaitingConfirmation: fila.awaitingConfirmation,
 
     duenoId: fila.duenoId,

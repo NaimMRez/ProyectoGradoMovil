@@ -10,6 +10,7 @@ import {
   ErrorApi,
   type Conversacion,
   type DatosMascota,
+  MENSAJE_INTERES,
   type DatosPerfil,
   type EstadoServicio,
   type Filtros,
@@ -397,14 +398,18 @@ export async function obtenerSolicitud(
   usuarioId: string,
 ): Promise<Solicitud> {
   const cruda = buscarSolicitud(id);
+  const mio = bd.intereses.find((i) => i.solicitudId === id && i.cuidadorId === usuarioId);
+  const delAsignado = cruda.cuidadorId
+    ? bd.intereses.find((i) => i.solicitudId === id && i.cuidadorId === cruda.cuidadorId)
+    : undefined;
   return esperar(
     serializarSolicitud(cruda, {
       conDistancia: rol === 'cuidador',
       interesados: contarIntereses(id),
       // Aquí hay que buscarlo a mano; el backend lo resuelve en la consulta.
-      yaMeOfreci: bd.intereses.some(
-        (i) => i.solicitudId === id && i.cuidadorId === usuarioId,
-      ),
+      yaMeOfreci: Boolean(mio),
+      miInteresId: mio?.id ?? null,
+      hiloId: delAsignado?.id ?? null,
     }),
   );
 }
@@ -470,7 +475,7 @@ export async function listarInteresados(solicitudId: string): Promise<Interesado
 export async function manifestarInteres(
   solicitudId: string,
   cuidadorId: string,
-  mensaje = 'Estoy disponible para este paseo.',
+  mensaje = MENSAJE_INTERES,
   /** Posición del cuidador, para congelar la distancia al punto de recogida. */
   punto: Punto | null = null,
 ): Promise<{ toast: string }> {
@@ -483,14 +488,25 @@ export async function manifestarInteres(
     return esperar({ toast: 'Ya enviaste tu interés en esta solicitud' });
   }
 
+  const interesId = nuevoId('i');
+
   bd.intereses.push({
-    id: nuevoId('i'),
+    id: interesId,
     solicitudId,
     cuidadorId,
     mensaje,
     metros: punto
       ? distanciaEnMetros(origenDeBusqueda(punto).origen, { lat: cruda.lat, lng: cruda.lng })
       : (cruda.metros ?? 0),
+  });
+
+  // Ofrecerse abre la conversación: el texto del cuidador es el primer mensaje.
+  bd.mensajes.push({
+    id: nuevoId('msg'),
+    interesId,
+    autorId: cuidadorId,
+    texto: mensaje,
+    horaEtiqueta: hora(new Date()),
   });
 
   const dueno = usuario(cruda.duenoId);
@@ -504,7 +520,8 @@ export async function manifestarInteres(
     horaEtiqueta: 'Ahora',
     leida: false,
     solicitudId,
-    accionEtiqueta: 'Ver interesados',
+    interesId,
+    accionEtiqueta: 'Aceptar',
   });
 
   return esperar({ toast: `Enviaste tu interés a ${dueno.primerNombre}` });
@@ -674,74 +691,98 @@ export async function contarNoLeidas(): Promise<number> {
 
 // ── Chat ────────────────────────────────────────────────────────────────────
 
+/**
+ * Un hilo es un interés. Estas tres funciones comparten la misma lectura: qué
+ * se puede hacer en él depende del estado de su solicitud.
+ */
+function estadoDelHilo(interes: InteresCrudo, rol: Rol) {
+  const solicitud = buscarSolicitud(interes.solicitudId);
+
+  const motivoCerrado =
+    solicitud.estado === 'cancelada'
+      ? 'Esta solicitud se canceló.'
+      : solicitud.estado === 'finalizada'
+        ? 'Este servicio ya terminó.'
+        : solicitud.cuidadorId && solicitud.cuidadorId !== interes.cuidadorId
+          ? 'Esta solicitud ya tiene otro cuidador.'
+          : null;
+
+  return {
+    solicitud,
+    puedeEscribir: motivoCerrado === null,
+    motivoCerrado,
+    puedeAceptar: rol === 'dueno' && solicitud.estado === 'publicada' && !solicitud.cuidadorId,
+  };
+}
+
+function hiloDe(interes: InteresCrudo, usuarioId: string, rol: Rol): Conversacion {
+  const { solicitud, ...opciones } = estadoDelHilo(interes, rol);
+  const contraparteId = rol === 'dueno' ? interes.cuidadorId : solicitud.duenoId;
+  return serializarConversacion(
+    interes.id,
+    serializarSolicitud(solicitud),
+    usuario(contraparteId),
+    bd.mensajes.filter((m) => m.interesId === interes.id),
+    opciones,
+  );
+}
+
+function buscarInteres(id: string): InteresCrudo {
+  const interes = bd.intereses.find((i) => i.id === id);
+  if (!interes) throw new ErrorApi('No encontramos esta conversación', 'noEncontrada', 404);
+  return interes;
+}
+
 export async function listarConversaciones(
   usuarioId: string,
   rol: Rol,
 ): Promise<Conversacion[]> {
-  const propias = bd.solicitudes.filter((s) =>
-    rol === 'dueno' ? s.duenoId === usuarioId : s.cuidadorId === usuarioId,
+  const mios = bd.intereses.filter((i) =>
+    rol === 'dueno'
+      ? buscarSolicitud(i.solicitudId).duenoId === usuarioId
+      : i.cuidadorId === usuarioId,
   );
 
-  const conversaciones = propias
-    // Una conversación es una solicitud con cuidador asignado más sus mensajes.
-    // Sin cuidador no hay con quién hablar, así que no hay hilo.
-    .filter((s) => Boolean(s.cuidadorId))
-    .map((s) => {
-      const contraparteId = rol === 'dueno' ? s.cuidadorId! : s.duenoId;
-      const mensajes = bd.mensajes.filter((m) => m.solicitudId === s.id);
-      return serializarConversacion(
-        serializarSolicitud(s),
-        usuario(contraparteId),
-        mensajes,
-      );
-    })
-    .filter((c) => c.ultimoMensaje.length > 0);
-
-  return esperar(conversaciones);
+  return esperar(mios.map((i) => hiloDe(i, usuarioId, rol)));
 }
 
 export async function obtenerConversacion(
-  solicitudId: string,
+  interesId: string,
   usuarioId: string,
   rol: Rol,
 ): Promise<Conversacion> {
-  const cruda = buscarSolicitud(solicitudId);
-  if (!cruda.cuidadorId) {
-    throw new ErrorApi('Esta solicitud todavía no tiene cuidador', 'noEncontrada', 404);
-  }
-  const contraparteId = rol === 'dueno' ? cruda.cuidadorId : cruda.duenoId;
-  const mensajes = bd.mensajes.filter((m) => m.solicitudId === solicitudId);
-  return esperar(
-    serializarConversacion(serializarSolicitud(cruda), usuario(contraparteId), mensajes),
-    120,
-  );
+  return esperar(hiloDe(buscarInteres(interesId), usuarioId, rol), 120);
 }
 
-export async function obtenerMensajes(solicitudId: string): Promise<Mensaje[]> {
+export async function obtenerMensajes(interesId: string): Promise<Mensaje[]> {
   return esperar(
-    bd.mensajes.filter((m) => m.solicitudId === solicitudId),
+    bd.mensajes.filter((m) => m.interesId === interesId),
     120,
   );
 }
 
 export async function enviarMensaje(
-  solicitudId: string,
+  interesId: string,
   autorId: string,
   texto: string,
 ): Promise<Mensaje> {
   const limpio = texto.trim();
   if (!limpio) throw new ErrorApi('El mensaje está vacío', 'servidor', 422);
 
+  const interes = buscarInteres(interesId);
+  const { motivoCerrado, solicitud } = estadoDelHilo(interes, 'dueno');
+  if (motivoCerrado) throw new ErrorApi(motivoCerrado, 'servidor', 403);
+
   const mensaje: Mensaje = {
     id: nuevoId('msg'),
-    solicitudId,
+    interesId,
     autorId,
     texto: limpio,
     horaEtiqueta: hora(new Date()),
   };
 
   bd.mensajes.push(mensaje);
-  emitirLocal({ tipo: 'mensaje', solicitudId });
+  emitirLocal({ tipo: 'mensaje', solicitudId: solicitud.id });
   return esperar(mensaje, 90);
 }
 

@@ -41,6 +41,16 @@ export type Usuario = {
   rolEtiqueta: string;
 };
 
+/**
+ * El mensaje con el que un cuidador se ofrece, ya escrito.
+ *
+ * Sale en una caja editable antes de enviarlo, al estilo de Marketplace: la
+ * mayoría lo manda tal cual y quien quiera decir algo propio no tiene que
+ * empezar de cero. El servidor tiene el mismo respaldo, porque un hilo que
+ * nace vacío no le da al dueño nada que leer.
+ */
+export const MENSAJE_INTERES = 'Hola, me interesa este paseo. ¿Sigue disponible?';
+
 /** Lo que viaja al editar el perfil. Sin rol ni contraseña: ver `auth.routes.ts`. */
 export type DatosPerfil = {
   nombre: string;
@@ -99,6 +109,10 @@ export type Solicitud = {
   estadoEtiqueta: string;
   /** Si quien pide ya se ofreció. Siempre `false` para el dueño. */
   yaMeOfreci: boolean;
+  /** El hilo del que pide, si se ofreció. Es por donde entra a su chat. */
+  miInteresId: string | null;
+  /** El hilo con el cuidador asignado. Por donde entran los dos al chat. */
+  hiloId: string | null;
   /**
    * El cuidador marcó el fin del paseo y falta que el dueño cierre el
    * servicio. Mientras esté activa, el cuidador no puede avanzar más.
@@ -166,13 +180,16 @@ export type Notificacion = {
   horaEtiqueta: string;
   leida: boolean;
   solicitudId: string | null;
+  /** De qué interesado habla, cuando habla de uno. Da los botones del bloque. */
+  interesId?: string | null;
   /** "Ver interesados" · "Confirmar". Ausente si el tipo no lleva acción. */
   accionEtiqueta?: string;
 };
 
 export type Mensaje = {
   id: string;
-  solicitudId: string;
+  /** El hilo al que pertenece, que es el interés. */
+  interesId: string;
   autorId: string;
   texto: string;
   /** "17:35" · "Ahora". */
@@ -186,7 +203,12 @@ export type Mensaje = {
  * cabecera del chat siempre muestra de qué solicitud se está hablando.
  */
 export type Conversacion = {
-  /** El id de la solicitud. */
+  /**
+   * El id del **interés**, no el de la solicitud.
+   *
+   * Un hilo es un cuidador interesado en un paseo. Si tres se ofrecen a la
+   * misma solicitud hay tres conversaciones, cada una con su id.
+   */
   id: string;
   contraparte: Usuario;
   solicitud: Pick<
@@ -200,6 +222,13 @@ export type Conversacion = {
   noLeidos: number;
   /** "Solicitud #1042 · Rocco y Luna". */
   vinculoEtiqueta: string;
+  /** Si el hilo admite mensajes nuevos. Lo decide el servidor. */
+  puedeEscribir: boolean;
+  /** Por qué no, cuando no. Nulo si se puede escribir. */
+  motivoCerrado: string | null;
+  /** Si quien mira puede cerrar el trato desde aquí. Sólo el dueño, y sólo
+   *  mientras la solicitud siga publicada y libre. */
+  puedeAceptar: boolean;
 };
 
 /** Filtros del cuidador. Viajan al backend; no se aplican en el cliente. */

@@ -4,15 +4,21 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { BotonIcono } from '../../src/components/Button';
+import Button, { BotonIcono } from '../../src/components/Button';
 import ErrorState from '../../src/components/ErrorState';
 import Icono from '../../src/components/Icono';
 import { Avatar } from '../../src/components/PhotoPlaceholder';
 import PhotoPlaceholder from '../../src/components/PhotoPlaceholder';
 import PressableScale from '../../src/components/PressableScale';
+import SheetConfirmar from '../../src/components/SheetConfirmar';
 import { Skeleton } from '../../src/components/Skeleton';
 import Texto from '../../src/components/Texto';
-import { useConversacion, useEnviarMensaje, useMensajes } from '../../src/api/hooks';
+import {
+  useAceptarInteresado,
+  useConversacion,
+  useEnviarMensaje,
+  useMensajes,
+} from '../../src/api/hooks';
 import type { Mensaje } from '../../src/api/tipos';
 import { useUsuario } from '../../src/estado/sesion';
 import { borde, superficie, texto, verde } from '../../src/theme/colors';
@@ -86,6 +92,8 @@ export default function Conversacion() {
   const conversacion = useConversacion(id);
   const mensajes = useMensajes(id);
   const enviar = useEnviarMensaje(id);
+  const aceptar = useAceptarInteresado();
+  const [confirmando, setConfirmando] = useState(false);
 
   const cuantos = mensajes.data?.length ?? 0;
 
@@ -114,6 +122,7 @@ export default function Conversacion() {
     );
   }
 
+  const hilo = conversacion.data;
   const contraparte = conversacion.data?.contraparte;
   const vinculada = conversacion.data?.solicitud;
 
@@ -234,7 +243,61 @@ export default function Conversacion() {
         )}
       </ScrollView>
 
+      {/* ── Cerrar el trato ──────────────────────────────────────────────── */}
+      {/* Sólo la ve el dueño y sólo mientras la solicitud siga libre. Va aquí
+          y no en un menú porque es la decisión que esta pantalla existe para
+          tomar: hablas con el cuidador y decides. */}
+      {hilo?.puedeAceptar ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: espacio.xl,
+            backgroundColor: superficie.destacada,
+            paddingVertical: espacio.xl,
+            paddingHorizontal: espacio.xxl,
+          }}
+        >
+          <View style={{ flex: 1 }}>
+            <Texto variante="nombreS" color={texto.fuerte} numberOfLines={1}>
+              {`¿Aceptas a ${hilo.contraparte.primerNombre} para este paseo?`}
+            </Texto>
+            <Texto variante="caption" color={texto.secundario} style={{ lineHeight: 16 }}>
+              Los demás interesados quedarán fuera.
+            </Texto>
+          </View>
+          <Button
+            titulo="Aceptar"
+            tamano="pequeno"
+            haptico="exito"
+            onPress={() => setConfirmando(true)}
+          />
+        </View>
+      ) : null}
+
       {/* ── Barra de escritura ───────────────────────────────────────────── */}
+      {hilo && !hilo.puedeEscribir ? (
+        // Un compositor desactivado deja al usuario escribiendo contra un
+        // botón que no responde. Decir por qué cuesta lo mismo y se entiende.
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: espacio.lg,
+            backgroundColor: superficie.tarjeta,
+            borderTopWidth: 1,
+            borderTopColor: borde.divisor,
+            paddingHorizontal: espacio.xxl,
+            paddingTop: espacio.xxl,
+            paddingBottom: espacio.xxl + insets.bottom,
+          }}
+        >
+          <Icono nombre="lock" tamano={18} color={texto.inactivo} />
+          <Texto variante="meta" color={texto.terciario} style={{ flex: 1, lineHeight: 17 }}>
+            {`${hilo.motivoCerrado ?? 'Esta conversación está cerrada.'} Puedes seguir leyéndola.`}
+          </Texto>
+        </View>
+      ) : (
       <View
           style={{
             flexDirection: 'row',
@@ -292,6 +355,26 @@ export default function Conversacion() {
             <Icono nombre="send" tamano={21} color={texto.sobreAccion} />
         </PressableScale>
       </View>
+      )}
+
+      <SheetConfirmar
+        abierto={confirmando}
+        titulo={`¿Aceptar a ${contraparte?.primerNombre ?? 'este cuidador'}?`}
+        cuerpo={
+          `El paseo queda a su cargo y la solicitud deja de estar publicada. ` +
+          `Los demás interesados quedarán fuera y no podrás cambiar de cuidador.`
+        }
+        etiquetaConfirmar="Aceptar servicio"
+        cargando={aceptar.isPending}
+        onCerrar={() => setConfirmando(false)}
+        onConfirmar={() => {
+          if (!vinculada) return;
+          aceptar.mutate(
+            { solicitudId: vinculada.id, interesId: id },
+            { onSuccess: () => setConfirmando(false) },
+          );
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }

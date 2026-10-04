@@ -322,7 +322,7 @@ export default function Seguimiento() {
         onCerrar={() => setSheetContacto(false)}
         onChat={() => {
           setSheetContacto(false);
-          router.push(`/chat/${solicitud.id}`);
+          if (solicitud.hiloId) router.push(`/chat/${solicitud.hiloId}`);
         }}
       />
     </View>

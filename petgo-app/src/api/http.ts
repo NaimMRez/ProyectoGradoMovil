@@ -4,6 +4,7 @@ import {
   ErrorApi,
   type Conversacion,
   type DatosMascota,
+  MENSAJE_INTERES,
   type DatosPerfil,
   type Filtros,
   type Interesado,
@@ -269,7 +270,7 @@ export function listarInteresados(solicitudId: string): Promise<Interesado[]> {
 export function manifestarInteres(
   solicitudId: string,
   _cuidadorId: string,
-  mensaje = 'Estoy disponible para este paseo.',
+  mensaje = MENSAJE_INTERES,
   punto: Punto | null = null,
 ): Promise<{ toast: string }> {
   return pedir<Sobre<null>>('POST', `/requests/${solicitudId}/interest`, {
@@ -348,23 +349,23 @@ export function listarConversaciones(
 }
 
 export function obtenerConversacion(
-  solicitudId: string,
+  interesId: string,
   _usuarioId: string,
   _rol: Rol,
 ): Promise<Conversacion> {
-  return pedir<Conversacion>('GET', `/conversations/${solicitudId}`);
+  return pedir<Conversacion>('GET', `/conversations/${interesId}`);
 }
 
-export function obtenerMensajes(solicitudId: string): Promise<Mensaje[]> {
-  return pedir<Mensaje[]>('GET', `/conversations/${solicitudId}/messages`);
+export function obtenerMensajes(interesId: string): Promise<Mensaje[]> {
+  return pedir<Mensaje[]>('GET', `/conversations/${interesId}/messages`);
 }
 
 export function enviarMensaje(
-  solicitudId: string,
+  interesId: string,
   _autorId: string,
   texto: string,
 ): Promise<Mensaje> {
-  return pedir<Mensaje>('POST', `/conversations/${solicitudId}/messages`, { texto });
+  return pedir<Mensaje>('POST', `/conversations/${interesId}/messages`, { texto });
 }
 
 // ── Utilidades ──────────────────────────────────────────────────────────────

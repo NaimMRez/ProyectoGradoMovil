@@ -483,6 +483,10 @@ export function serializarSolicitud(
     metros?: number;
     /** Si quien pide ya se ofreció. Lo sabe el adaptador, no el seed. */
     yaMeOfreci?: boolean;
+    /** El hilo de quien pide, si se ofreció. */
+    miInteresId?: string | null;
+    /** El hilo con el cuidador asignado. */
+    hiloId?: string | null;
   } = {},
 ): Solicitud {
   const mascotas = mascotasPorId(cruda.mascotaIds);
@@ -497,6 +501,8 @@ export function serializarSolicitud(
     estado: cruda.estado,
     estadoEtiqueta: ETIQUETA_ESTADO[cruda.estado],
     yaMeOfreci: opciones.yaMeOfreci ?? false,
+    miInteresId: opciones.miInteresId ?? null,
+    hiloId: opciones.hiloId ?? null,
     awaitingConfirmation: cruda.awaitingConfirmation,
     duenoId: cruda.duenoId,
     cuidadorId: cruda.cuidadorId,
@@ -561,6 +567,23 @@ export const INTERESES_CRUDOS: InteresCrudo[] = [
     cuidadorId: LUIS.id,
     mensaje: 'Disponible toda la semana. Puedo llevar a las dos mascotas juntas.',
     metros: 2100,
+  },
+  // Las dos con cuidador asignado necesitan su interés: aquí a alguien se le
+  // asigna un paseo **porque** se ofreció, y sin la fila su conversación no
+  // tendría hilo del que colgar.
+  {
+    id: 'i-1042',
+    solicitudId: 's-1042',
+    cuidadorId: DIEGO.id,
+    mensaje: 'Hola Camila, me ofrezco para el paseo de Rocco y Luna.',
+    metros: 600,
+  },
+  {
+    id: 'i-1041',
+    solicitudId: 's-1041',
+    cuidadorId: ANA.id,
+    mensaje: 'Puedo hacerlo mañana a primera hora.',
+    metros: 1400,
   },
 ];
 
@@ -632,42 +655,42 @@ export const NOTIFICACIONES: Notificacion[] = [
 export const MENSAJES: Mensaje[] = [
   {
     id: 'msg-1',
-    solicitudId: 's-1042',
+    interesId: 'i-1042',
     autorId: DIEGO.id,
     texto: 'Hola Camila, confirmo el paseo de hoy a las 17:30.',
     horaEtiqueta: '16:58',
   },
   {
     id: 'msg-2',
-    solicitudId: 's-1042',
+    interesId: 'i-1042',
     autorId: CAMILA.id,
     texto: 'Gracias Diego. Rocco jala al inicio, mejor con arnés.',
     horaEtiqueta: '17:02',
   },
   {
     id: 'msg-3',
-    solicitudId: 's-1042',
+    interesId: 'i-1042',
     autorId: DIEGO.id,
     texto: 'Entendido, llevo arnés de repuesto por si acaso.',
     horaEtiqueta: '17:04',
   },
   {
     id: 'msg-4',
-    solicitudId: 's-1042',
+    interesId: 'i-1042',
     autorId: CAMILA.id,
     texto: 'Perfecto. El timbre es el 2B.',
     horaEtiqueta: '17:10',
   },
   {
     id: 'msg-5',
-    solicitudId: 's-1042',
+    interesId: 'i-1042',
     autorId: DIEGO.id,
     texto: 'Ya salimos, todo tranquilo por la avenida.',
     horaEtiqueta: '17:35',
   },
   {
     id: 'msg-6',
-    solicitudId: 's-1041',
+    interesId: 'i-1041',
     autorId: ANA.id,
     texto: 'Perfecto, mañana 08:00 en la puerta.',
     horaEtiqueta: 'Ayer',
@@ -675,13 +698,16 @@ export const MENSAJES: Mensaje[] = [
 ];
 
 export function serializarConversacion(
+  interesId: string,
   solicitud: Solicitud,
   contraparte: Usuario,
   mensajes: Mensaje[],
+  opciones: { puedeEscribir: boolean; motivoCerrado: string | null; puedeAceptar: boolean },
 ): Conversacion {
   const ultimo = mensajes[mensajes.length - 1];
   return {
-    id: solicitud.id,
+    // El id del hilo es el del interés, no el de la solicitud.
+    id: interesId,
     contraparte,
     solicitud: {
       id: solicitud.id,
@@ -696,6 +722,7 @@ export function serializarConversacion(
     horaEtiqueta: ultimo?.horaEtiqueta ?? '',
     noLeidos: 0,
     vinculoEtiqueta: `Solicitud ${solicitud.codigo} · ${solicitud.mascotasEtiqueta}`,
+    ...opciones,
   };
 }
 

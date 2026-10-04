@@ -40,7 +40,7 @@ export const claves = {
   notificaciones: () => ['notificaciones'] as const,
   noLeidas: () => ['notificaciones', 'noLeidas'] as const,
   conversaciones: (usuarioId: string) => ['conversaciones', usuarioId] as const,
-  conversacion: (solicitudId: string) => ['conversacion', solicitudId] as const,
+  conversacion: (interesId: string) => ['conversacion', interesId] as const,
   mensajes: (solicitudId: string) => ['mensajes', solicitudId] as const,
 };
 
@@ -256,19 +256,17 @@ export function useInteresados(solicitudId: string | undefined) {
  */
 export function useManifestarInteres(punto: Punto | null = null) {
   const usuario = useUsuario();
+  const cliente = useQueryClient();
   const invalidar = useInvalidarSolicitud();
   const { mostrar } = useToast();
 
   return useMutation({
-    mutationFn: (solicitudId: string) =>
-      api.manifestarInteres(
-        solicitudId,
-        usuario.id,
-        'Estoy disponible para este paseo.',
-        punto,
-      ),
-    onSuccess: ({ toast }, solicitudId) => {
+    mutationFn: ({ solicitudId, mensaje }: { solicitudId: string; mensaje: string }) =>
+      api.manifestarInteres(solicitudId, usuario.id, mensaje, punto),
+    onSuccess: ({ toast }, { solicitudId }) => {
       invalidar(solicitudId);
+      // Ofrecerse abre un hilo: la lista de conversaciones cambia.
+      void cliente.invalidateQueries({ queryKey: ['conversaciones'] });
       mostrar(toast);
     },
     onError: (error) => {
@@ -281,6 +279,7 @@ export function useManifestarInteres(punto: Punto | null = null) {
 }
 
 export function useAceptarInteresado() {
+  const cliente = useQueryClient();
   const invalidar = useInvalidarSolicitud();
   const { mostrar } = useToast();
 
@@ -289,6 +288,11 @@ export function useAceptarInteresado() {
       api.aceptarInteresado(solicitudId, interesId),
     onSuccess: ({ toast }, { solicitudId }) => {
       invalidar(solicitudId);
+      // Aceptar cierra los hilos de los demás interesados y abre el del
+      // elegido: la lista de conversaciones y la del hilo abierto cambian las
+      // dos, y ninguna se entera por su cuenta.
+      void cliente.invalidateQueries({ queryKey: ['conversaciones'] });
+      void cliente.invalidateQueries({ queryKey: ['conversacion'] });
       mostrar(toast);
     },
     onError: (error) => {

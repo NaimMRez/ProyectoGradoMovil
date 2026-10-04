@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { ScrollView, TextInput, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -19,6 +19,7 @@ import { Divisor } from '../../../src/components/Pantalla';
 import { useManifestarInteres, useSolicitud } from '../../../src/api/hooks';
 import { USUARIOS } from '../../../src/api/mock/datos';
 import { puedeManifestarInteres, tieneConversacion } from '../../../src/api/estados';
+import { MENSAJE_INTERES } from '../../../src/api/tipos';
 import { useUsuario } from '../../../src/estado/sesion';
 import { useUbicacion } from '../../../src/estado/ubicacion';
 import { borde, chrome, superficie, texto, verde } from '../../../src/theme/colors';
@@ -75,6 +76,7 @@ export default function DetalleSolicitud() {
   const insets = useSafeAreaInsets();
 
   const [sheetContacto, setSheetContacto] = useState(false);
+  const [presentacion, setPresentacion] = useState(MENSAJE_INTERES);
 
   const esDueno = usuario.rol === 'dueno';
 
@@ -313,7 +315,7 @@ export default function DetalleSolicitud() {
                   fondo={superficie.pildora}
                   colorBorde={null}
                   color={verde.heroe}
-                  onPress={() => router.push(`/chat/${solicitud.id}`)}
+                  onPress={() => solicitud.hiloId && router.push(`/chat/${solicitud.hiloId}`)}
                   accessibilityLabel={`Chatear con ${contraparte.primerNombre}`}
                 />
               </View>
@@ -370,47 +372,83 @@ export default function DetalleSolicitud() {
                     Ya enviaste tu interés
                   </Texto>
                   <Texto variante="meta" color={texto.terciario} style={{ lineHeight: 17 }}>
-                    El dueño ya recibió tu aviso. Si te elige, te llega una
-                    notificación.
+                    El dueño lo está viendo en la conversación.
                   </Texto>
                 </View>
               </Card>
-                <BotonIcono
-                  icono="chat_bubble"
-                  lado={56}
-                  tamanoIcono={20}
-                  radioBoton={radio.xl}
-                  fondo={superficie.tarjeta}
-                  colorBorde={borde.suave}
-                  color={verde.texto}
-                  onPress={() => setSheetContacto(true)}
-                  accessibilityLabel="Contactar"
-                  style={{ height: 56 }}
-                />
+                {/* Lleva al hilo propio del cuidador, que es lo que el
+                    botón de mensajes nunca pudo hacer: antes no existía hilo
+                    al que entrar antes de que el dueño aceptara a alguien. */}
+                {solicitud.miInteresId ? (
+                  <BotonIcono
+                    icono="chat_bubble"
+                    lado={56}
+                    tamanoIcono={20}
+                    radioBoton={radio.xl}
+                    fondo={superficie.tarjeta}
+                    colorBorde={borde.suave}
+                    color={verde.texto}
+                    onPress={() => router.push(`/chat/${solicitud.miInteresId!}`)}
+                    accessibilityLabel="Ver la conversación con el dueño"
+                    style={{ height: 56 }}
+                  />
+                ) : null}
               </>
             ) : puedeOfrecerse ? (
-              <>
-                <Button
-                  titulo="Estoy interesado"
-                  completo
+              // Ofrecerse **es** abrir la conversación, así que lo que se
+              // manda es un mensaje. Va ya escrito, como en Marketplace: la
+              // mayoría lo envía tal cual y quien quiera decir algo propio no
+              // empieza de cero.
+              <View style={{ flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: espacio.lg }}>
+                <TextInput
+                  value={presentacion}
+                  onChangeText={setPresentacion}
+                  placeholder={MENSAJE_INTERES}
+                  placeholderTextColor={texto.atenuado}
+                  selectionColor={verde.primario}
+                  multiline
+                  maxLength={300}
+                  style={{
+                    flex: 1,
+                    maxHeight: 96,
+                    minHeight: 56,
+                    backgroundColor: superficie.tarjeta,
+                    borderWidth: 1,
+                    borderColor: borde.input,
+                    borderRadius: radio.xl,
+                    paddingVertical: espacio.xl,
+                    paddingHorizontal: espacio['3xl'],
+                    fontFamily: 'DMSans_400Regular',
+                    fontSize: 14,
+                    lineHeight: 20,
+                    color: texto.principal,
+                  }}
+                  accessibilityLabel="Mensaje para el dueño"
+                />
+                <PressableScale
+                  onPress={() =>
+                    interes.mutate({
+                      solicitudId: solicitud.id,
+                      mensaje: presentacion.trim() || MENSAJE_INTERES,
+                    })
+                  }
+                  disabled={interes.isPending}
+                  fuerza="fuerte"
                   haptico="exito"
-                  cargando={interes.isPending}
-                  onPress={() => interes.mutate(solicitud.id)}
-                  style={{ flex: 1 }}
-                />
-                <BotonIcono
-                  icono="chat_bubble"
-                  lado={56}
-                  tamanoIcono={20}
-                  radioBoton={radio.xl}
-                  fondo={superficie.tarjeta}
-                  colorBorde={borde.suave}
-                  color={verde.texto}
-                  onPress={() => setSheetContacto(true)}
-                  accessibilityLabel="Contactar"
-                  style={{ height: 56 }}
-                />
-              </>
+                  accessibilityRole="button"
+                  accessibilityLabel="Enviar mi interés al dueño"
+                  style={{
+                    width: 56,
+                    height: 56,
+                    borderRadius: radio.xl,
+                    backgroundColor: verde.primario,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Icono nombre="send" tamano={22} color={texto.sobreAccion} />
+                </PressableScale>
+              </View>
             ) : contraparte ? (
               <Button
                 titulo="Contactar"
@@ -431,7 +469,7 @@ export default function DetalleSolicitud() {
         onCerrar={() => setSheetContacto(false)}
         onChat={() => {
           setSheetContacto(false);
-          router.push(`/chat/${solicitud.id}`);
+          if (solicitud.hiloId) router.push(`/chat/${solicitud.hiloId}`);
         }}
       />
     </View>

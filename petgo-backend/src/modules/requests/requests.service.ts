@@ -112,7 +112,16 @@ export async function obtener(
     throw errorProhibido('Esta solicitud ya no está disponible');
   }
 
-  return serializarSolicitud(fila, { yaMeOfreci: fila.intereses.length > 0 });
+  const mio = fila.intereses.find((i) => i.cuidadorId === usuarioId);
+  const delAsignado = fila.cuidadorId
+    ? fila.intereses.find((i) => i.cuidadorId === fila.cuidadorId)
+    : undefined;
+
+  return serializarSolicitud(fila, {
+    yaMeOfreci: Boolean(mio),
+    miInteresId: mio?.id ?? null,
+    hiloId: delAsignado?.id ?? null,
+  });
 }
 
 // ── Crear ───────────────────────────────────────────────────────────────────
