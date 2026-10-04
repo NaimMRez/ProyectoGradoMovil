@@ -72,12 +72,13 @@ export default function RegistrarMascota() {
   const [nombre, setNombre] = useState('');
   const [raza, setRaza] = useState('');
   const [edad, setEdad] = useState('');
-  const [sexo, setSexo] = useState<Sexo>('Macho');
-  const [tamano, setTamano] = useState<Tamano>('Mediano');
+  // Sin valor por defecto: un chip ya marcado es una respuesta que el usuario
+  // no ha dado, y se publica tal cual si no se fija en que estaba ahí.
+  const [sexo, setSexo] = useState<Sexo | null>(null);
+  const [tamano, setTamano] = useState<Tamano | null>(null);
   const [peso, setPeso] = useState('');
   const [notas, setNotas] = useState('');
   const [fotoUrl, setFotoUrl] = useState<string | null>(null);
-  const [errorNombre, setErrorNombre] = useState<string | null>(null);
 
   const escogerFoto = async () => {
     const resultado = await elegirFoto();
@@ -95,10 +96,26 @@ export default function RegistrarMascota() {
     // Cancelar es una decisión normal del usuario: no se le avisa de nada.
   };
 
+  /**
+   * Si cada paso está completo.
+   *
+   * **La foto no cuenta.** No es un campo del formulario sino una ayuda para
+   * que el cuidador reconozca a la mascota, y exigirla bloquearía el registro
+   * a quien no tenga una a mano en ese momento.
+   *
+   * Lo demás sí, incluidas las observaciones: cada dato de aquí es algo que el
+   * cuidador lee antes de aceptar un paseo, así que un registro a medias le
+   * llega a él, no se queda en el formulario.
+   */
+  const paso1Completo = Boolean(
+    nombre.trim() && raza.trim() && edad.trim() && sexo && tamano,
+  );
+  const paso2Completo = Boolean(peso.trim() && notas.trim());
+
   const guardar = () => {
-    // No se llega aquí sin nombre — el primer paso no deja pasar sin él —,
-    // pero el tipo lo permite y una mascota sin nombre sería un registro roto.
-    if (!nombre.trim()) return;
+    // No se llega aquí a medias — el botón está apagado hasta que no lo está —,
+    // pero los tipos admiten nulos y un registro incompleto sería un dato roto.
+    if (!paso1Completo || !paso2Completo || !sexo || !tamano) return;
 
     crear.mutate(
       { nombre, raza, edad, sexo, tamano, peso, notas, fotoUrl },
@@ -113,21 +130,15 @@ export default function RegistrarMascota() {
   /**
    * Avanza o guarda, según el paso.
    *
-   * El botón del primer paso **no se apaga** cuando falta el nombre, al revés
-   * que el del asistente de publicación. La diferencia está en si el usuario
-   * puede saber qué falta sin tocarlo: allí el aviso lo dice en pantalla, y
-   * aquí nada marca que el nombre sea obligatorio. Un toque deja el error en
-   * el propio campo, que señala el sitio exacto mejor que un botón gris.
+   * No valida nada ni avisa de nada: el botón del pie está apagado mientras el
+   * paso esté incompleto, así que aquí no se llega a medias. Funciona porque
+   * **todos** los campos del paso son obligatorios y están a la vista: lo que
+   * falta es exactamente lo que se ve vacío, y un aviso diría lo mismo que ya
+   * dice la pantalla. Si algún día un campo volviera a ser opcional, un botón
+   * gris dejaría de explicarse solo y habría que recuperar el aviso.
    */
   const avanzar = () => {
     if (paso === 0) {
-      // El nombre es lo único obligatorio. Los demás campos se guardan con
-      // respaldo ("Mestizo", "—") en el backend.
-      if (!nombre.trim()) {
-        setErrorNombre('Ingresa el nombre de tu mascota');
-        mostrar('Ingresa el nombre de tu mascota', { tono: 'aviso', sobreTabs: false });
-        return;
-      }
       setPaso(1);
       return;
     }
@@ -251,12 +262,8 @@ export default function RegistrarMascota() {
               <Campo
                 etiqueta="Nombre"
                 value={nombre}
-                onChangeText={(v) => {
-                  setNombre(v);
-                  setErrorNombre(null);
-                }}
+                onChangeText={setNombre}
                 placeholder="Ej. Rocco"
-                error={errorNombre ?? undefined}
               />
 
               <View style={{ flexDirection: 'row', gap: espacio.xl }}>
@@ -284,7 +291,13 @@ export default function RegistrarMascota() {
                 >
                   Sexo
                 </Texto>
-                <GrupoChips opciones={SEXOS} valor={sexo} onCambio={(v) => setSexo(v as Sexo)} />
+                {/* `?? ''` no coincide con ninguna opción, así que ningún
+                    chip sale marcado hasta que el usuario elija. */}
+                <GrupoChips
+                  opciones={SEXOS}
+                  valor={sexo ?? ''}
+                  onCambio={(v) => setSexo(v as Sexo)}
+                />
               </View>
 
               <View>
@@ -297,7 +310,7 @@ export default function RegistrarMascota() {
                 </Texto>
                 <GrupoChips
                   opciones={TAMANOS}
-                  valor={tamano}
+                  valor={tamano ?? ''}
                   onCambio={(v) => setTamano(v as Tamano)}
                 />
               </View>
@@ -307,11 +320,10 @@ export default function RegistrarMascota() {
           <>
             {/* ── Lo que el cuidador necesita saber ──────────────────────── */}
             <Card style={{ padding: espacio['4xl'], gap: espacio.xxl }}>
-              {/* Ninguno de los dos campos es obligatorio, y conviene decirlo:
-                  si no, el paso parece un trámite más antes de guardar. */}
+              {/* Decir para qué sirve el paso, no que es un trámite: los dos
+                  campos son obligatorios y conviene que se entienda por qué. */}
               <Texto variante="meta" color={texto.terciario} style={{ lineHeight: 18 }}>
-                Nada de esto es obligatorio, pero le ahorra sorpresas a quien la
-                vaya a pasear.
+                Esto es lo que el cuidador lee antes de aceptar el paseo.
               </Texto>
 
               <Campo
@@ -345,6 +357,7 @@ export default function RegistrarMascota() {
           completo
           haptico={paso === 0 ? false : 'exito'}
           cargando={crear.isPending}
+          disabled={paso === 0 ? !paso1Completo : !paso2Completo}
           onPress={avanzar}
         />
       </View>
