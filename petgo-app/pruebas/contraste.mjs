@@ -111,6 +111,13 @@ ok('el marcador activo se separa del resto', LIMA, MENTA, SUP_MIN);
 // una base de mapa muy clara.
 ok('el aro del punto de recogida', TARJETA, LIMA, SUP_MIN);
 
+console.log('── BOTÓN DE QUITAR LA FOTO ──');
+// Va encima de la foto de la mascota, así que debajo puede haber cualquier
+// color: el disco verde profundo es lo que garantiza que la ✕ se lea siempre,
+// y el aro blanco lo separa de una foto oscura.
+ok('la ✕ sobre el disco', val('texto', 'sobrePrimario'), val('verde', 'profundo'), TEXTO_MIN);
+ok('el disco sobre la tarjeta', val('verde', 'profundo'), TARJETA, SUP_MIN);
+
 console.log('── TARJETA PUNTEADA DE "MARCAR EN EL MAPA" ──');
 // Es la misma receta que el vacío de mascotas del inicio: panel de apoyo con
 // borde discontinuo. El texto va en verde sobre ese panel, que no es ni el
