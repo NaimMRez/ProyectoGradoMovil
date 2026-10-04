@@ -116,3 +116,38 @@ const TAMANO: Record<string, string> = {
 /** Los enums viajan en minúscula sin tildes; la app los pinta como vienen. */
 export const etiquetaSexo = (sexo: string): string => SEXO[sexo] ?? sexo;
 export const etiquetaTamano = (tamano: string): string => TAMANO[tamano] ?? tamano;
+
+/**
+ * El camino de vuelta: de la etiqueta al valor del enum.
+ *
+ * Hace falta porque el servidor **serializa la etiqueta** — manda `"Macho"`,
+ * no `macho` — y la app, que no tiene por qué conocer los valores internos de
+ * la base, devuelve lo mismo que recibió. Sin esta traducción el servidor no
+ * acepta su propia salida: registrar una mascota fallaba con 400 en todos los
+ * intentos, y contra el adaptador simulado no se veía porque allí la etiqueta
+ * **es** el valor.
+ *
+ * Es el mismo criterio que ya rige los chips de filtro: la traducción entre lo
+ * que el usuario ve y lo que la consulta necesita vive aquí, no en el cliente.
+ *
+ * Se acepta también el valor crudo, para que un cliente que ya mande `macho`
+ * siga funcionando.
+ */
+const invertir = (mapa: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(mapa).flatMap(([valor, etiqueta]) => [
+      [etiqueta.toLowerCase(), valor],
+      [valor, valor],
+    ]),
+  );
+
+const SEXO_INVERSO = invertir(SEXO);
+const TAMANO_INVERSO = invertir(TAMANO);
+
+/** `"Macho"` → `macho`. Lo que no reconoce lo deja pasar para que falle el enum. */
+export const valorSexo = (entrada: unknown): unknown =>
+  typeof entrada === 'string' ? (SEXO_INVERSO[entrada.toLowerCase()] ?? entrada) : entrada;
+
+/** `"Pequeño"` → `pequeno`. */
+export const valorTamano = (entrada: unknown): unknown =>
+  typeof entrada === 'string' ? (TAMANO_INVERSO[entrada.toLowerCase()] ?? entrada) : entrada;

@@ -208,6 +208,48 @@ async function correr() {
   assert.equal(tresHoras.cuerpo.datos.duracionEtiqueta, '3 h');
   paso('un paseo de 3 horas se crea y se rotula "3 h"');
 
+  // ── Registrar una mascota con exactamente lo que manda la app ────────────
+  // Este caso no existía y por eso se escapó: la app devuelve la etiqueta que
+  // el propio servidor serializa ("Macho", "Pequeño"), no el valor del enum,
+  // y el adaptador simulado lo aceptaba porque allí la etiqueta es el valor.
+  const mascotaApp = await pedir<{ datos: { id: string; sexo: string; tamano: string; fotoUrl: string | null } }>(
+    'POST',
+    '/pets',
+    {
+      token: camila,
+      cuerpo: {
+        nombre: 'Prueba de humo',
+        raza: 'Mestizo',
+        edad: '2 años',
+        sexo: 'Macho',
+        tamano: 'Pequeño',
+        peso: '10 kg',
+        notas: '',
+        // Sin foto el formulario manda cadena vacía, no `null`.
+        fotoUrl: '',
+      },
+    },
+  );
+  assert.equal(mascotaApp.estado, 201, JSON.stringify(mascotaApp.cuerpo));
+  assert.equal(mascotaApp.cuerpo.datos.sexo, 'Macho');
+  assert.equal(mascotaApp.cuerpo.datos.tamano, 'Pequeño');
+  assert.equal(mascotaApp.cuerpo.datos.fotoUrl, null, 'la cadena vacía se guarda como null');
+  paso('una mascota con las etiquetas de la app se registra y vuelve igual');
+
+  const sexoInvalido = await pedir<Error_>('POST', '/pets', {
+    token: camila,
+    cuerpo: { nombre: 'X', raza: '', edad: '', sexo: 'Marciano', tamano: 'Mediano', peso: '', notas: '' },
+  });
+  assert.equal(sexoInvalido.estado, 400);
+  paso('un sexo que no existe se sigue rechazando con 400');
+
+  // No debe quedar en la base: la prueba limpia lo suyo.
+  const borrada = await pedir<unknown>('DELETE', `/pets/${mascotaApp.cuerpo.datos.id}`, {
+    token: camila,
+  });
+  assert.ok(borrada.estado === 200 || borrada.estado === 204, `estado ${borrada.estado}`);
+  paso('y se borra, para no dejar rastro en la base');
+
   // ── 2 · Sus solicitudes ──────────────────────────────────────────────────
   const mias = await pedir<Solicitud[]>('GET', '/requests', { token: camila });
   assert.equal(mias.estado, 200);

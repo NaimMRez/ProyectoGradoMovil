@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { valorSexo, valorTamano } from '../../lib/texto.js';
 import { Sexo, Tamano } from '../../generated/prisma/enums.js';
 import { prisma } from '../../lib/prisma.js';
 import { asincrono, errorNoEncontrado } from '../../lib/errores.js';
@@ -32,15 +33,22 @@ const mascotaSchema = z.object({
     .trim()
     .max(30)
     .transform((v) => v || '—'),
-  sexo: z.enum(Sexo).default(Sexo.macho),
-  tamano: z.enum(Tamano).default(Tamano.mediano),
+  // `preprocess` y no `enum` a secas: la app devuelve la etiqueta que este
+  // mismo servidor le mandó ("Macho"), no el valor del enum. Ver `valorSexo`.
+  sexo: z.preprocess(valorSexo, z.enum(Sexo)).default(Sexo.macho),
+  tamano: z.preprocess(valorTamano, z.enum(Tamano)).default(Tamano.mediano),
   peso: z
     .string()
     .trim()
     .max(20)
     .transform((v) => v || '—'),
   notas: z.string().trim().max(500).default(''),
-  fotoUrl: z.url().max(500).nullish(),
+  // La cadena vacía es "sin foto", igual que `null`: un formulario que nunca
+  // llegó a abrir el selector manda `""` y eso no es un error del usuario.
+  fotoUrl: z
+    .union([z.url().max(500), z.literal('')])
+    .nullish()
+    .transform((v) => v || null),
 });
 
 const idSchema = z.object({ id: z.uuid() });
