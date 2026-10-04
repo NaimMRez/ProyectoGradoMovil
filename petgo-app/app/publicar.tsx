@@ -24,7 +24,6 @@ import {
   fechaHora,
   unirNombres,
 } from '../src/api/mock/formato';
-import { useToast } from '../src/estado/toast';
 import { borde, superficie, texto, verde } from '../src/theme/colors';
 import { espacio, radio } from '../src/theme/layout';
 import { curvaCSS, duracion as duracionMotion } from '../src/theme/motion';
@@ -109,7 +108,6 @@ function Etiqueta({ children }: { children: string }) {
  */
 export default function Publicar() {
   const insets = useSafeAreaInsets();
-  const { mostrar } = useToast();
   const mascotas = useMascotas();
   const crear = useCrearSolicitud();
 
@@ -174,37 +172,33 @@ export default function Publicar() {
     );
   };
 
+  /**
+   * Avanza o publica, según el paso.
+   *
+   * No valida ni avisa: el botón del pie está apagado mientras el paso esté
+   * incompleto, así que aquí no se llega a medias. Los guardas que quedan son
+   * red por si el pie dejara de mirarlo.
+   *
+   * Antes cada paso avisaba con un toast al intentar avanzar. Funcionaba, pero
+   * obligaba a tocar para enterarse de que faltaba algo, y lo que falta está a
+   * la vista: la fecha sin elegir se lee en su propio botón, el monto y la
+   * dirección son campos vacíos, y el punto de recogida es una tarjeta
+   * punteada que dice "Marcar en el mapa".
+   */
   const avanzar = () => {
     if (paso === 0) {
-      // El botón está deshabilitado mientras no haya ninguna elegida, así que
-      // aquí no se llega. Queda como red por si el pie dejara de mirarlo.
-      if (faltaMascota) return;
+      if (!pasoCompleto) return;
       setPaso(1);
       return;
     }
 
     if (paso === 1) {
-      if (!fecha) {
-        mostrar('Elige la fecha y la hora del paseo', { tono: 'aviso', sobreTabs: false });
-        return;
-      }
-      if (!pago.trim() || Number.parseInt(pago, 10) <= 0) {
-        mostrar('Indica cuánto ofreces por el paseo', { tono: 'aviso', sobreTabs: false });
-        return;
-      }
+      if (!pasoCompleto) return;
       setPaso(2);
       return;
     }
 
-    if (!punto) {
-      mostrar('Marca el punto de recogida en el mapa', { tono: 'aviso', sobreTabs: false });
-      return;
-    }
-    if (!direccion.trim()) {
-      mostrar('Escribe la dirección de referencia', { tono: 'aviso', sobreTabs: false });
-      return;
-    }
-
+    if (!pasoCompleto) return;
     publicar();
   };
 
@@ -213,16 +207,22 @@ export default function Publicar() {
     else setPaso(paso - 1);
   };
 
-  /**
-   * El primer paso está incompleto.
-   *
-   * Es lo único que apaga el botón del pie. Los otros dos pasos siguen
-   * avisando con un toast al intentar avanzar, y la diferencia no es un
-   * descuido: aquí falta **una** cosa y el aviso de debajo ya la nombra, así
-   * que un botón apagado se explica solo. El paso 2 tiene dos condiciones —
-   * la fecha y el monto — y apagarlo no diría cuál de las dos falta.
-   */
   const faltaMascota = elegidas.length === 0;
+
+  /**
+   * Si el paso en pantalla está completo. Es lo único que enciende el botón.
+   *
+   * La duración no aparece porque la barra siempre tiene un valor: no se puede
+   * dejar sin elegir. Las notas tampoco, y eso sí es una decisión: el campo se
+   * llama "Información adicional", así que exigirlo contradiría su propio
+   * rótulo.
+   */
+  const pasoCompleto =
+    paso === 0
+      ? !faltaMascota
+      : paso === 1
+        ? Boolean(fecha) && pago.trim().length > 0 && Number.parseInt(pago, 10) > 0
+        : punto != null && direccion.trim().length > 0;
 
   const avisoRecuento =
     elegidas.length === 0
@@ -586,7 +586,7 @@ export default function Publicar() {
           completo
           haptico={paso === 2 ? 'exito' : false}
           cargando={crear.isPending}
-          disabled={paso === 0 && faltaMascota}
+          disabled={!pasoCompleto}
           onPress={avanzar}
         />
       </View>
