@@ -106,6 +106,33 @@ export function resumenMascota(raza: string, edad: string): string {
   return `${raza} · ${edad}`;
 }
 
+/**
+ * Le pone la unidad a una edad o un peso que llegó como número suelto.
+ *
+ * El formulario pide el número y nada más — la etiqueta ya dice "(años)" y
+ * "(kg)" —, pero lo que se guarda tiene que llevar la unidad: la lista de
+ * mascotas pinta `raza · edad` tal cual, y "Beagle · 5" no dice nada.
+ *
+ * **Sólo toca los números.** Quien escriba "cachorro" o "6 meses" lo verá tal
+ * como lo escribió: añadirle "años" detrás sería inventarse un dato. Y si ya
+ * trae la unidad, no se duplica — los datos del seed ya vienen así.
+ */
+const SOLO_NUMERO = /^\d+(?:[.,]\d+)?$/;
+
+export function conUnidad(valor: string, singular: string, plural_: string): string {
+  const limpio = valor.trim();
+  if (!SOLO_NUMERO.test(limpio)) return limpio;
+
+  const cantidad = Number.parseFloat(limpio.replace(',', '.'));
+  return `${limpio} ${cantidad === 1 ? singular : plural_}`;
+}
+
+/** "5" → "5 años". "1" → "1 año". "cachorro" → "cachorro". */
+export const conUnidadEdad = (edad: string): string => conUnidad(edad, 'año', 'años');
+
+/** "10" → "10 kg". El kilo no se pluraliza en la abreviatura. */
+export const conUnidadPeso = (peso: string): string => conUnidad(peso, 'kg', 'kg');
+
 const SEXO: Record<string, string> = { macho: 'Macho', hembra: 'Hembra' };
 const TAMANO: Record<string, string> = {
   pequeno: 'Pequeño',

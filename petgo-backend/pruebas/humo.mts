@@ -212,7 +212,9 @@ async function correr() {
   // Este caso no existía y por eso se escapó: la app devuelve la etiqueta que
   // el propio servidor serializa ("Macho", "Pequeño"), no el valor del enum,
   // y el adaptador simulado lo aceptaba porque allí la etiqueta es el valor.
-  const mascotaApp = await pedir<{ datos: { id: string; sexo: string; tamano: string; fotoUrl: string | null } }>(
+  const mascotaApp = await pedir<{
+    datos: { id: string; sexo: string; tamano: string; edad: string; peso: string; fotoUrl: string | null };
+  }>(
     'POST',
     '/pets',
     {
@@ -220,10 +222,11 @@ async function correr() {
       cuerpo: {
         nombre: 'Prueba de humo',
         raza: 'Mestizo',
-        edad: '2 años',
+        // Sólo el número: la unidad la pone el servidor.
+        edad: '2',
         sexo: 'Macho',
         tamano: 'Pequeño',
-        peso: '10 kg',
+        peso: '10',
         notas: '',
         // Sin foto el formulario manda cadena vacía, no `null`.
         fotoUrl: '',
@@ -234,6 +237,8 @@ async function correr() {
   assert.equal(mascotaApp.cuerpo.datos.sexo, 'Macho');
   assert.equal(mascotaApp.cuerpo.datos.tamano, 'Pequeño');
   assert.equal(mascotaApp.cuerpo.datos.fotoUrl, null, 'la cadena vacía se guarda como null');
+  assert.equal(mascotaApp.cuerpo.datos.edad, '2 años', 'la unidad la pone el servidor');
+  assert.equal(mascotaApp.cuerpo.datos.peso, '10 kg');
   paso('una mascota con las etiquetas de la app se registra y vuelve igual');
 
   const sexoInvalido = await pedir<Error_>('POST', '/pets', {
@@ -244,7 +249,9 @@ async function correr() {
   paso('un sexo que no existe se sigue rechazando con 400');
 
   // Editarla manda el mismo cuerpo que el alta, etiquetas incluidas.
-  const editada = await pedir<{ datos: { nombre: string; sexo: string; tamano: string } }>(
+  const editada = await pedir<{
+    datos: { nombre: string; sexo: string; tamano: string; edad: string };
+  }>(
     'PATCH',
     `/pets/${mascotaApp.cuerpo.datos.id}`,
     {
@@ -252,7 +259,7 @@ async function correr() {
       cuerpo: {
         nombre: 'Prueba editada',
         raza: 'Border collie',
-        edad: '4',
+        edad: '1',
         sexo: 'Hembra',
         tamano: 'Grande',
         peso: '22',
@@ -265,6 +272,7 @@ async function correr() {
   assert.equal(editada.cuerpo.datos.nombre, 'Prueba editada');
   assert.equal(editada.cuerpo.datos.sexo, 'Hembra');
   assert.equal(editada.cuerpo.datos.tamano, 'Grande');
+  assert.equal(editada.cuerpo.datos.edad, '1 año', 'y en singular cuando toca');
   paso('y se edita con las mismas etiquetas, incluido el cambio de sexo y tamaño');
 
   const ajena = await pedir<Error_>('PATCH', `/pets/${mascotaApp.cuerpo.datos.id}`, {

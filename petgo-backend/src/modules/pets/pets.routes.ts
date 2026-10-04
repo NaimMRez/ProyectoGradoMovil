@@ -1,6 +1,11 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { valorSexo, valorTamano } from '../../lib/texto.js';
+import {
+  conUnidadEdad,
+  conUnidadPeso,
+  valorSexo,
+  valorTamano,
+} from '../../lib/texto.js';
 import { Sexo, Tamano } from '../../generated/prisma/enums.js';
 import { prisma } from '../../lib/prisma.js';
 import { asincrono, errorNoEncontrado } from '../../lib/errores.js';
@@ -28,11 +33,13 @@ const mascotaSchema = z.object({
     .trim()
     .max(60)
     .transform((v) => v || 'Mestizo'),
+  // Llega sólo el número, porque la etiqueta del campo ya dice la unidad. El
+  // que manda es el servidor: lo que se guarda lleva la unidad puesta.
   edad: z
     .string()
     .trim()
     .max(30)
-    .transform((v) => v || '—'),
+    .transform((v) => (v ? conUnidadEdad(v) : '—')),
   // `preprocess` y no `enum` a secas: la app devuelve la etiqueta que este
   // mismo servidor le mandó ("Macho"), no el valor del enum. Ver `valorSexo`.
   sexo: z.preprocess(valorSexo, z.enum(Sexo)).default(Sexo.macho),
@@ -41,7 +48,7 @@ const mascotaSchema = z.object({
     .string()
     .trim()
     .max(20)
-    .transform((v) => v || '—'),
+    .transform((v) => (v ? conUnidadPeso(v) : '—')),
   notas: z.string().trim().max(500).default(''),
   // La cadena vacía es "sin foto", igual que `null`: un formulario que nunca
   // llegó a abrir el selector manda `""` y eso no es un error del usuario.

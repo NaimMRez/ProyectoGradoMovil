@@ -35,6 +35,8 @@ import {
 } from '../src/domain/status.js';
 import {
   bolivianos,
+  conUnidadEdad,
+  conUnidadPeso,
   distancia,
   distanciaLarga,
   duracion,
@@ -309,6 +311,25 @@ prueba('montos y distancias con la convención boliviana', () => {
   assert.equal(distancia(600), '600 m');
   assert.equal(distancia(1200), '1,2 km');
   assert.equal(distanciaLarga(600), 'a 600 m del punto de recogida');
+});
+
+prueba('la edad y el peso se guardan con su unidad, sin duplicarla', () => {
+  // El formulario pide sólo el número; la unidad la pone el servidor, que es
+  // quien guarda. La lista de mascotas pinta `raza · edad` tal cual.
+  assert.equal(conUnidadEdad('5'), '5 años');
+  assert.equal(conUnidadEdad('1'), '1 año', 'singular');
+  assert.equal(conUnidadPeso('10'), '10 kg');
+  assert.equal(conUnidadPeso('1'), '1 kg', 'la abreviatura no se pluraliza');
+
+  // Lo que ya trae unidad no se toca: los datos del seed vienen así.
+  assert.equal(conUnidadEdad('3 años'), '3 años');
+  assert.equal(conUnidadPeso('18 kg'), '18 kg');
+
+  // Y lo que no es un número se respeta: añadirle "años" sería inventárselo.
+  assert.equal(conUnidadEdad('cachorro'), 'cachorro');
+  assert.equal(conUnidadEdad('6 meses'), '6 meses');
+
+  assert.equal(conUnidadPeso('7,5'), '7,5 kg', 'con coma decimal');
 });
 
 prueba('la duración se dice en horas cuando pasa de una', () => {

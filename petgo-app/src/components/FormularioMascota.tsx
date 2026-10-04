@@ -51,17 +51,36 @@ export type FormularioMascota = {
   hayCambios: boolean;
 };
 
+/**
+ * Quita la unidad de una edad o un peso guardados.
+ *
+ * El servidor guarda "5 años" y "10 kg" porque la lista los pinta tal cual,
+ * pero el campo pide sólo el número — su etiqueta ya dice la unidad. Sin esto,
+ * editar una mascota enseñaría "5 años" dentro de un campo rotulado "Edad
+ * (años)".
+ *
+ * Lo que no sea un número con su unidad se deja como está: quien escribió
+ * "cachorro" tiene que poder leerlo y corregirlo. Y el guión del respaldo se
+ * convierte en vacío, porque es la forma de "no hay dato" del backend, no algo
+ * que el usuario quiera ver en un campo.
+ */
+function sinUnidad(valor: string | undefined): string {
+  if (!valor || valor === '—') return '';
+  const m = /^(\d+(?:[.,]\d+)?)\s*(?:años?|kg)$/i.exec(valor.trim());
+  return m ? m[1] : valor;
+}
+
 /** Valores de partida: los de una mascota existente, o todo en blanco. */
 function desde(mascota?: Mascota): ValoresMascota {
   return {
     nombre: mascota?.nombre ?? '',
     raza: mascota?.raza ?? '',
-    edad: mascota?.edad ?? '',
+    edad: sinUnidad(mascota?.edad),
     // Sin valor por defecto en el alta: un chip ya marcado es una respuesta
     // que el usuario no ha dado, y se guarda tal cual si no se fija.
     sexo: mascota?.sexo ?? null,
     tamano: mascota?.tamano ?? null,
-    peso: mascota?.peso ?? '',
+    peso: sinUnidad(mascota?.peso),
     notas: mascota?.notas ?? '',
     fotoUrl: mascota?.fotoUrl ?? null,
   };
