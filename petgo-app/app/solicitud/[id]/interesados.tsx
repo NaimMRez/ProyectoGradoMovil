@@ -4,7 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Button from '../../../src/components/Button';
-import SheetContacto from '../../../src/components/SheetContacto';
+import SheetConfirmar from '../../../src/components/SheetConfirmar';
 import Card from '../../../src/components/Card';
 import EmptyState from '../../../src/components/EmptyState';
 import ErrorState from '../../../src/components/ErrorState';
@@ -75,7 +75,7 @@ function TarjetaInteresado({
           style={{ flex: 1 }}
         />
         <Button
-          titulo="Contactar"
+          titulo="Ver chat"
           variante="secundario"
           tamano="medio"
           icono="chat"
@@ -102,9 +102,8 @@ export default function CuidadoresInteresados() {
   const interesados = useInteresados(id);
   const aceptar = useAceptarInteresado();
 
-  // Con quién está abierto el sheet de contacto. Antes de aceptar a alguien no
-  // hay hilo de chat, así que aquí sólo se ofrece WhatsApp.
-  const [contactando, setContactando] = useState<Interesado | null>(null);
+  /** A quién se está a punto de aceptar. Nulo mientras no se pulse. */
+  const [porAceptar, setPorAceptar] = useState<Interesado | null>(null);
 
   return (
     <Pantalla
@@ -139,29 +138,37 @@ export default function CuidadoresInteresados() {
               key={interesado.id}
               interesado={interesado}
               aceptando={aceptar.isPending && aceptar.variables?.interesId === interesado.id}
-              onAceptar={() =>
-                aceptar.mutate(
-                  { solicitudId: id, interesId: interesado.id },
-                  { onSuccess: () => router.back() },
-                )
-              }
-              onChatear={() => setContactando(interesado)}
+              onAceptar={() => setPorAceptar(interesado)}
+              // El id del interés **es** el del hilo: cada interesado tiene su
+              // propia conversación desde que se ofreció.
+              onChatear={() => router.push(`/chat/${interesado.id}`)}
             />
           ))
         )}
       </View>
 
-      <SheetContacto
-        abierto={Boolean(contactando)}
-        contraparte={contactando?.cuidador ?? null}
-        sinChatInterno
-        aviso={
-          contactando
-            ? `Pregúntale lo que necesites por WhatsApp antes de decidir. El chat dentro de PetGo se abre cuando aceptes a ${contactando.cuidador.primerNombre} para este paseo.`
-            : undefined
+      <SheetConfirmar
+        abierto={porAceptar !== null}
+        titulo={`¿Aceptar a ${porAceptar?.cuidador.primerNombre ?? 'este cuidador'}?`}
+        cuerpo={
+          `El paseo queda a su cargo y la solicitud deja de estar publicada. ` +
+          `Los demás interesados quedarán fuera y no podrás cambiar de cuidador.`
         }
-        onCerrar={() => setContactando(null)}
-        onChat={() => setContactando(null)}
+        etiquetaConfirmar="Aceptar servicio"
+        cargando={aceptar.isPending}
+        onCerrar={() => setPorAceptar(null)}
+        onConfirmar={() => {
+          if (!porAceptar) return;
+          aceptar.mutate(
+            { solicitudId: id, interesId: porAceptar.id },
+            {
+              onSuccess: () => {
+                setPorAceptar(null);
+                router.back();
+              },
+            },
+          );
+        }}
       />
 
       {interesados.data && interesados.data.length > 0 ? (

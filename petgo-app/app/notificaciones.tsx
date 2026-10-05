@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { View } from 'react-native';
 import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,9 +10,11 @@ import ErrorState from '../src/components/ErrorState';
 import Icono from '../src/components/Icono';
 import Pantalla, { CabeceraDetalle } from '../src/components/Pantalla';
 import PressableScale from '../src/components/PressableScale';
+import SheetConfirmar from '../src/components/SheetConfirmar';
 import { ListaSkeleton, SkeletonNotificacion } from '../src/components/Skeleton';
 import Texto from '../src/components/Texto';
 import {
+  useAceptarInteresado,
   useConfirmarFinalizacion,
   useNotificaciones,
   useVaciarNotificaciones,
@@ -126,25 +129,43 @@ export default function Notificaciones() {
   const consulta = useNotificaciones();
   const vaciar = useVaciarNotificaciones();
   const confirmar = useConfirmarFinalizacion();
+  const aceptar = useAceptarInteresado();
+
+  /** La notificación cuyo "Aceptar" está esperando confirmación. */
+  const [porAceptar, setPorAceptar] = useState<Notificacion | null>(null);
 
   const hayAlguna = (consulta.data?.length ?? 0) > 0;
 
+  /**
+   * "Ver" lleva donde está la información, que depende del tipo.
+   *
+   * Un interés lleva **a su conversación**, no a la lista de interesados: la
+   * notificación habla de una persona concreta y el aviso ya dice cuál. Antes
+   * los dos botones del bloque acababan en la misma lista, que es lo que los
+   * hacía redundantes.
+   */
   const abrir = (aviso: Notificacion) => {
-    if (!aviso.solicitudId) return;
-    if (aviso.tipo === 'interes') {
-      router.push(`/solicitud/${aviso.solicitudId}/interesados`);
-    } else {
-      router.push(`/solicitud/${aviso.solicitudId}`);
+    if (aviso.tipo === 'interes' && aviso.interesId) {
+      router.push(`/chat/${aviso.interesId}`);
+      return;
     }
+    if (aviso.solicitudId) router.push(`/solicitud/${aviso.solicitudId}`);
   };
 
+  /**
+   * El botón principal. Sólo dos tipos lo tienen y hacen cosas distintas:
+   * `confirmar` cierra el servicio, `interes` acepta al cuidador. Los dos son
+   * irreversibles, pero sólo el segundo deja gente fuera, así que es el único
+   * que pide confirmación.
+   */
   const ejecutar = (aviso: Notificacion) => {
-    if (!aviso.solicitudId) return;
-    if (aviso.tipo === 'confirmar') {
+    if (aviso.tipo === 'confirmar' && aviso.solicitudId) {
       confirmar.mutate(aviso.solicitudId);
       return;
     }
-    abrir(aviso);
+    if (aviso.tipo === 'interes' && aviso.solicitudId && aviso.interesId) {
+      setPorAceptar(aviso);
+    }
   };
 
   return (
@@ -187,7 +208,8 @@ export default function Notificaciones() {
                 key={aviso.id}
                 aviso={aviso}
                 confirmando={
-                  confirmar.isPending && confirmar.variables === aviso.solicitudId
+                  (confirmar.isPending && confirmar.variables === aviso.solicitudId) ||
+                  (aceptar.isPending && aceptar.variables?.interesId === aviso.interesId)
                 }
                 onAccion={() => ejecutar(aviso)}
                 onVer={() => abrir(aviso)}
@@ -195,6 +217,25 @@ export default function Notificaciones() {
             ))
           )}
         </View>
+
+      <SheetConfirmar
+        abierto={porAceptar !== null}
+        titulo="¿Aceptar a este cuidador?"
+        cuerpo={
+          `El paseo queda a su cargo y la solicitud deja de estar publicada. ` +
+          `Los demás interesados quedarán fuera y no podrás cambiar de cuidador.`
+        }
+        etiquetaConfirmar="Aceptar servicio"
+        cargando={aceptar.isPending}
+        onCerrar={() => setPorAceptar(null)}
+        onConfirmar={() => {
+          if (!porAceptar?.solicitudId || !porAceptar.interesId) return;
+          aceptar.mutate(
+            { solicitudId: porAceptar.solicitudId, interesId: porAceptar.interesId },
+            { onSuccess: () => setPorAceptar(null) },
+          );
+        }}
+      />
     </Pantalla>
   );
 }

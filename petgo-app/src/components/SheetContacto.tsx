@@ -19,6 +19,11 @@ function paraWhatsApp(telefono: string): string {
  * coordina de verdad en Bolivia, y el chat interno debajo porque deja el hilo
  * anclado a la solicitud.
  *
+ * Desde que el hilo cuelga del interés y no de la solicitud, el chat interno
+ * existe en cuanto el cuidador se ofrece, así que este sheet ya no tiene que
+ * esconderlo en ninguna pantalla: queda para el servicio en marcha, donde
+ * WhatsApp sigue siendo la vía rápida para una urgencia.
+ *
  * El botón verde de WhatsApp es **el único uso de ese verde en toda la app**.
  * Si apareciera en otro sitio dejaría de leerse como "esto abre WhatsApp" y
  * pasaría a competir con el verde de marca.
@@ -28,24 +33,12 @@ export function SheetContacto({
   contraparte,
   onCerrar,
   onChat,
-  sinChatInterno = false,
   aviso,
 }: {
   abierto: boolean;
   contraparte: Usuario | null;
   onCerrar: () => void;
   onChat: () => void;
-  /**
-   * Oculta el botón de chat interno.
-   *
-   * Hace falta en la pantalla de interesados: **una conversación es una
-   * solicitud con cuidador asignado**, así que antes de aceptar a alguien no
-   * existe hilo al que entrar. El handoff pone ahí un botón "Chatear", pero
-   * ese botón no es representable con el modelo de datos que fijó el cliente
-   * — no hay tabla `conversations` que pudiera guardar un hilo huérfano.
-   * Hasta aceptar, WhatsApp es la única vía que sí funciona.
-   */
-  sinChatInterno?: boolean;
   /** Sustituye el texto del aviso por uno específico del contexto. */
   aviso?: string;
 }) {
@@ -94,15 +87,13 @@ export function SheetContacto({
           haptico="ligero"
           onPress={abrirWhatsApp}
         />
-        {!sinChatInterno ? (
-          <Button
-            titulo="Chat en la app"
-            variante="secundario"
-            icono="forum"
-            completo
-            onPress={onChat}
-          />
-        ) : null}
+        <Button
+          titulo="Chat en la app"
+          variante="secundario"
+          icono="forum"
+          completo
+          onPress={onChat}
+        />
         <Button titulo="Cerrar" variante="fantasma" completo onPress={onCerrar} />
       </View>
     </Sheet>
