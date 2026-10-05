@@ -133,6 +133,26 @@ export async function registrar(datos: {
   clave: string;
   rol: Rol;
 }): Promise<Usuario> {
+  // Las mismas reglas que el servidor, campo por campo. El adaptador siendo
+  // más permisivo es lo que ha escondido ya tres fallos —la contraseña que no
+  // se enviaba, las etiquetas de sexo y tamaño, el teléfono vacío—: todos
+  // funcionaban aquí y devolvían 400 contra el backend.
+  if (datos.nombre.trim().length < 2) {
+    throw new ErrorApi('Ingresa tu nombre completo', 'servidor', 400);
+  }
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(datos.correo.trim())) {
+    throw new ErrorApi('Ingresa un correo electrónico válido', 'servidor', 400);
+  }
+  if (datos.telefono.trim().length < 6) {
+    throw new ErrorApi('Ingresa tu número telefónico', 'servidor', 400);
+  }
+  if (datos.clave.length < 8) {
+    throw new ErrorApi('La contraseña debe tener al menos 8 caracteres', 'servidor', 400);
+  }
+  if (CREDENCIALES[datos.correo.trim().toLowerCase()]) {
+    throw new ErrorApi('Ese correo ya está registrado', 'servidor', 409);
+  }
+
   const primerNombre = datos.nombre.trim().split(/\s+/)[0] || datos.nombre;
   const nuevo: Usuario = {
     id: nuevoId('u'),

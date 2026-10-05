@@ -240,6 +240,12 @@ export default function Registro() {
       mostrar('Ingresa un correo electrónico válido', { tono: 'aviso', sobreTabs: false });
       return;
     }
+    // Faltaba, y el servidor sí lo exige: un teléfono vacío daba un 400 que
+    // además llegaba sin decir cuál de los cuatro campos era.
+    if (telefono.trim().length < 6) {
+      mostrar('Ingresa tu número telefónico', { tono: 'aviso', sobreTabs: false });
+      return;
+    }
     if (clave.length < 8) {
       mostrar('La contraseña debe tener al menos 8 caracteres', {
         tono: 'aviso',

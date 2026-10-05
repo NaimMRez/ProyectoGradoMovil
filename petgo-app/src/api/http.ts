@@ -52,7 +52,12 @@ export async function olvidarToken(): Promise<void> {
   await AsyncStorage.removeItem(CLAVE_TOKEN);
 }
 
-type RespuestaError = { mensaje?: string; clave?: ErrorApi['clave'] };
+type RespuestaError = {
+  mensaje?: string;
+  clave?: ErrorApi['clave'];
+  /** Qué campo falló y por qué. Lo manda el validador del servidor. */
+  detalles?: { campo: string; problema: string }[];
+};
 
 /**
  * Una petición a la API.
@@ -89,8 +94,16 @@ async function pedir<T>(
 
   if (!respuesta.ok) {
     const error = (datos ?? {}) as RespuestaError;
+
+    // El validador manda `detalles` con el campo y el problema concretos, y
+    // `mensaje` con un genérico. Enseñar el genérico deja al usuario probando
+    // a ciegas: "Revisa los datos que enviaste" no dice cuál revisar. Se usa el
+    // primer problema, que es el que tiene que corregir para pasar al
+    // siguiente.
+    const primero = error.detalles?.[0]?.problema;
+
     throw new ErrorApi(
-      error.mensaje ?? 'Algo salió mal',
+      primero ?? error.mensaje ?? 'Algo salió mal',
       error.clave ?? 'servidor',
       respuesta.status,
     );
