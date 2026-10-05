@@ -61,9 +61,39 @@ const CAMPOS_PUBLICOS = {
   paseosCompletados: true,
 } as const;
 
-const registroSchema = z.object({
+/**
+ * El correo, con un mensaje propio para el caso que más confunde.
+ *
+ * `z.email()` sólo admite ASCII antes de la arroba, así que rechaza `dueño@`,
+ * `josé@` o `maría@`. Y hace bien: **Gmail y los demás no admiten ñ ni tildes
+ * en una dirección**, así que esos correos no existen ni podrían existir. Pero
+ * decirle "no es válido" a alguien que acaba de escribir su propio nombre con
+ * ñ no le dice qué corregir, y en una app enteramente en español boliviano ese
+ * error lo comete cualquiera una vez.
+ *
+ * El orden importa: primero se mira si hay caracteres no ingleses, porque si
+ * los hay ésa es la causa y el formato ya no aporta nada.
+ */
+const correoSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .superRefine((valor, ctx) => {
+    if (/[^\x00-\x7F]/.test(valor)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'El correo no puede llevar ñ ni tildes. Escribe "dueno" en vez de "dueño".',
+      });
+      return;
+    }
+    if (!z.email().safeParse(valor).success) {
+      ctx.addIssue({ code: 'custom', message: 'Ingresa un correo electrónico válido' });
+    }
+  });
+
+export const registroSchema = z.object({
   nombre: z.string().trim().min(2, 'Ingresa tu nombre completo').max(80),
-  correo: z.email('Ingresa un correo electrónico válido').toLowerCase().trim(),
+  correo: correoSchema,
   telefono: z.string().trim().min(6, 'Ingresa tu número telefónico').max(24),
   clave: z.string().min(8, 'La contraseña debe tener al menos 8 caracteres').max(72),
   rol: z.enum(Rol),
@@ -82,7 +112,7 @@ const registroSchema = z.object({
  */
 const perfilSchema = z.object({
   nombre: z.string().trim().min(2, 'Ingresa tu nombre completo').max(80),
-  correo: z.email('Ingresa un correo electrónico válido').toLowerCase().trim(),
+  correo: correoSchema,
   telefono: z.string().trim().min(6, 'Ingresa tu número telefónico').max(24),
   zona: z.string().trim().min(1, 'Indica tu zona').max(80),
   fotoUrl: z

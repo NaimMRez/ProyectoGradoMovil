@@ -140,6 +140,15 @@ export async function registrar(datos: {
   if (datos.nombre.trim().length < 2) {
     throw new ErrorApi('Ingresa tu nombre completo', 'servidor', 400);
   }
+  // El mismo orden que el servidor: primero la ñ y las tildes, que es la causa
+  // que de verdad confunde, y sólo después el formato.
+  if (/[^\x00-\x7F]/.test(datos.correo)) {
+    throw new ErrorApi(
+      'El correo no puede llevar ñ ni tildes. Escribe "dueno" en vez de "dueño".',
+      'servidor',
+      400,
+    );
+  }
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(datos.correo.trim())) {
     throw new ErrorApi('Ingresa un correo electrónico válido', 'servidor', 400);
   }

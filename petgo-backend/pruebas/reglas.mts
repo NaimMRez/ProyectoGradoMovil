@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 
 import { EstadoServicio, Rol } from '../src/generated/prisma/enums.js';
 import { ErrorHttp } from '../src/lib/errores.js';
+import { registroSchema } from '../src/modules/auth/auth.routes.js';
 import {
   CHIP_DURACION,
   DURACION_MAX,
@@ -311,6 +312,32 @@ prueba('montos y distancias con la convención boliviana', () => {
   assert.equal(distancia(600), '600 m');
   assert.equal(distancia(1200), '1,2 km');
   assert.equal(distanciaLarga(600), 'a 600 m del punto de recogida');
+});
+
+prueba('un correo con ñ o tilde se rechaza diciendo por qué', () => {
+  const probar = (correo: string) =>
+    registroSchema.safeParse({
+      nombre: 'Juan Perez',
+      correo,
+      telefono: '70000000',
+      clave: 'petgo1234',
+      rol: 'dueno',
+    });
+
+  // Gmail y los demás no admiten ñ ni tildes, así que estos correos no existen.
+  // Lo que se comprueba aquí es que el motivo se diga, no sólo que se rechacen:
+  // "no es válido" a quien acaba de escribir su nombre con ñ no le dice nada.
+  for (const correo of ['dueño@gmail.com', 'josé@gmail.com', 'maría.perez@gmail.com']) {
+    const r = probar(correo);
+    assert.equal(r.success, false, correo);
+    assert.match(r.error!.issues[0]!.message, /ñ ni tildes/, correo);
+  }
+
+  // Y el formato sigue avisando por su cuenta cuando el problema es otro.
+  assert.match(probar('juan@gmail').error!.issues[0]!.message, /correo electrónico válido/);
+
+  assert.equal(probar('dueno@gmail.com').success, true);
+  assert.equal(probar('thomas.mrez2002@gmail.com').success, true);
 });
 
 prueba('la edad y el peso se guardan con su unidad, sin duplicarla', () => {
