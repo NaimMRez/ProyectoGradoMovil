@@ -243,22 +243,6 @@ export default function DetalleSolicitud() {
             </Card>
           ) : null}
 
-          {/* ── Información adicional ───────────────────────────────────── */}
-          {/* Va antes del mapa a propósito. Es lo que el dueño escribió sobre
-              el paseo —"jala al inicio", "llevar arnés", "timbre 2B"— y es lo
-              que de verdad decide si un cuidador se ofrece. La dirección casi
-              siempre está dentro del Cercado y se mira después. */}
-          {solicitud.notas ? (
-            <Card nivel="flat" style={{ padding: espacio['3xl'], gap: espacio.md }}>
-              <Texto variante="tituloDenso" color={texto.fuerte}>
-                Información adicional
-              </Texto>
-              <Texto variante="cuerpo" color={texto.secundario} style={{ lineHeight: 22 }}>
-                {solicitud.notas}
-              </Texto>
-            </Card>
-          ) : null}
-
           {/* ── Ubicación ───────────────────────────────────────────────── */}
           <Card nivel="raised" style={{ padding: espacio['3xl'] }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: espacio.xl }}>
@@ -293,6 +277,18 @@ export default function DetalleSolicitud() {
               <Dato etiqueta="Mascotas" valor={solicitud.mascotasConteoEtiqueta} />
             </View>
           </Card>
+
+          {/* ── Información adicional ───────────────────────────────────── */}
+          {solicitud.notas ? (
+            <Card nivel="flat" style={{ padding: espacio['3xl'], gap: espacio.md }}>
+              <Texto variante="tituloDenso" color={texto.fuerte}>
+                Información adicional
+              </Texto>
+              <Texto variante="cuerpo" color={texto.secundario} style={{ lineHeight: 22 }}>
+                {solicitud.notas}
+              </Texto>
+            </Card>
+          ) : null}
 
           {/* ── Contraparte ─────────────────────────────────────────────── */}
           {contraparte ? (
