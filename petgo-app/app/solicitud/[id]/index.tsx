@@ -216,6 +216,128 @@ export default function DetalleSolicitud() {
         </LinearGradient>
 
         <View style={{ padding: espacio['4xl'], gap: espacio.xxl }}>
+          {/* ── Acciones ────────────────────────────────────────────────── */}
+          {/* Van arriba, no al final. Es lo que esta pantalla existe para
+              hacer: el cuidador entra a decidir si se ofrece, y hacerle
+              recorrer el mapa y los datos para llegar a la caja de mensaje
+              pone el trámite por delante de la decisión. Lo de abajo es
+              consulta — dónde es, qué dijo el dueño, quién es la otra parte. */}
+          <View style={{ flexDirection: 'row', gap: espacio.lg, marginTop: espacio.md }}>
+            {yaSeOfrecio ? (
+              <>
+              {/* Un botón apagado y nada más dejaría al cuidador sin saber si
+                  su toque llegó. El aviso es el acuse de recibo. Y el atajo de
+                  contacto se queda: haberse ofrecido no quita las ganas de
+                  escribirle al dueño. */}
+              <Card
+                nivel="flat"
+                style={{
+                  flex: 1,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: espacio.lg,
+                  // Sin borde: `borde.aviso` sobre `superficie.aviso` da
+                  // 1,02 de contraste, o sea que no se ve. El panel ya se
+                  // separa del fondo por su propio relleno.
+                  backgroundColor: superficie.aviso,
+                  paddingVertical: espacio.xxl,
+                  paddingHorizontal: espacio['3xl'],
+                }}
+              >
+                <Icono nombre="check_circle" tamano={20} color={verde.primario} />
+                <View style={{ flex: 1, gap: espacio.xxs }}>
+                  <Texto variante="nombreS" color={texto.fuerte}>
+                    Ya enviaste tu interés
+                  </Texto>
+                  <Texto variante="meta" color={texto.terciario} style={{ lineHeight: 17 }}>
+                    El dueño lo está viendo en la conversación.
+                  </Texto>
+                </View>
+              </Card>
+                {/* Lleva al hilo propio del cuidador, que es lo que el
+                    botón de mensajes nunca pudo hacer: antes no existía hilo
+                    al que entrar antes de que el dueño aceptara a alguien. */}
+                {solicitud.miInteresId ? (
+                  <BotonIcono
+                    icono="chat_bubble"
+                    lado={56}
+                    tamanoIcono={20}
+                    radioBoton={radio.xl}
+                    fondo={superficie.tarjeta}
+                    colorBorde={borde.suave}
+                    color={verde.texto}
+                    onPress={() => router.push(`/chat/${solicitud.miInteresId!}`)}
+                    accessibilityLabel="Ver la conversación con el dueño"
+                    style={{ height: 56 }}
+                  />
+                ) : null}
+              </>
+            ) : puedeOfrecerse ? (
+              // Ofrecerse **es** abrir la conversación, así que lo que se
+              // manda es un mensaje. Va ya escrito, como en Marketplace: la
+              // mayoría lo envía tal cual y quien quiera decir algo propio no
+              // empieza de cero.
+              <View style={{ flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: espacio.lg }}>
+                <TextInput
+                  value={presentacion}
+                  onChangeText={setPresentacion}
+                  placeholder={MENSAJE_INTERES}
+                  placeholderTextColor={texto.atenuado}
+                  selectionColor={verde.primario}
+                  multiline
+                  maxLength={300}
+                  style={{
+                    flex: 1,
+                    maxHeight: 96,
+                    minHeight: 56,
+                    backgroundColor: superficie.tarjeta,
+                    borderWidth: 1,
+                    borderColor: borde.input,
+                    borderRadius: radio.xl,
+                    paddingVertical: espacio.xl,
+                    paddingHorizontal: espacio['3xl'],
+                    fontFamily: 'DMSans_400Regular',
+                    fontSize: 14,
+                    lineHeight: 20,
+                    color: texto.principal,
+                  }}
+                  accessibilityLabel="Mensaje para el dueño"
+                />
+                <PressableScale
+                  onPress={() =>
+                    interes.mutate({
+                      solicitudId: solicitud.id,
+                      mensaje: presentacion.trim() || MENSAJE_INTERES,
+                    })
+                  }
+                  disabled={interes.isPending}
+                  fuerza="fuerte"
+                  haptico="exito"
+                  accessibilityRole="button"
+                  accessibilityLabel="Enviar mi interés al dueño"
+                  style={{
+                    width: 56,
+                    height: 56,
+                    borderRadius: radio.xl,
+                    backgroundColor: verde.primario,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Icono nombre="send" tamano={22} color={texto.sobreAccion} />
+                </PressableScale>
+              </View>
+            ) : contraparte ? (
+              <Button
+                titulo="Contactar"
+                variante="secundario"
+                icono="chat_bubble"
+                completo
+                onPress={() => setSheetContacto(true)}
+                style={{ flex: 1 }}
+              />
+            ) : null}
+          </View>
           {/* ── Interesados (sólo dueño, sólo publicada) ─────────────────── */}
           {esDueno && solicitud.estado === 'publicada' ? (
             <Card
@@ -343,123 +465,6 @@ export default function DetalleSolicitud() {
             </Card>
           ) : null}
 
-          {/* ── Acciones ────────────────────────────────────────────────── */}
-          <View style={{ flexDirection: 'row', gap: espacio.lg, marginTop: espacio.md }}>
-            {yaSeOfrecio ? (
-              <>
-              {/* Un botón apagado y nada más dejaría al cuidador sin saber si
-                  su toque llegó. El aviso es el acuse de recibo. Y el atajo de
-                  contacto se queda: haberse ofrecido no quita las ganas de
-                  escribirle al dueño. */}
-              <Card
-                nivel="flat"
-                style={{
-                  flex: 1,
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: espacio.lg,
-                  // Sin borde: `borde.aviso` sobre `superficie.aviso` da
-                  // 1,02 de contraste, o sea que no se ve. El panel ya se
-                  // separa del fondo por su propio relleno.
-                  backgroundColor: superficie.aviso,
-                  paddingVertical: espacio.xxl,
-                  paddingHorizontal: espacio['3xl'],
-                }}
-              >
-                <Icono nombre="check_circle" tamano={20} color={verde.primario} />
-                <View style={{ flex: 1, gap: espacio.xxs }}>
-                  <Texto variante="nombreS" color={texto.fuerte}>
-                    Ya enviaste tu interés
-                  </Texto>
-                  <Texto variante="meta" color={texto.terciario} style={{ lineHeight: 17 }}>
-                    El dueño lo está viendo en la conversación.
-                  </Texto>
-                </View>
-              </Card>
-                {/* Lleva al hilo propio del cuidador, que es lo que el
-                    botón de mensajes nunca pudo hacer: antes no existía hilo
-                    al que entrar antes de que el dueño aceptara a alguien. */}
-                {solicitud.miInteresId ? (
-                  <BotonIcono
-                    icono="chat_bubble"
-                    lado={56}
-                    tamanoIcono={20}
-                    radioBoton={radio.xl}
-                    fondo={superficie.tarjeta}
-                    colorBorde={borde.suave}
-                    color={verde.texto}
-                    onPress={() => router.push(`/chat/${solicitud.miInteresId!}`)}
-                    accessibilityLabel="Ver la conversación con el dueño"
-                    style={{ height: 56 }}
-                  />
-                ) : null}
-              </>
-            ) : puedeOfrecerse ? (
-              // Ofrecerse **es** abrir la conversación, así que lo que se
-              // manda es un mensaje. Va ya escrito, como en Marketplace: la
-              // mayoría lo envía tal cual y quien quiera decir algo propio no
-              // empieza de cero.
-              <View style={{ flex: 1, flexDirection: 'row', alignItems: 'flex-end', gap: espacio.lg }}>
-                <TextInput
-                  value={presentacion}
-                  onChangeText={setPresentacion}
-                  placeholder={MENSAJE_INTERES}
-                  placeholderTextColor={texto.atenuado}
-                  selectionColor={verde.primario}
-                  multiline
-                  maxLength={300}
-                  style={{
-                    flex: 1,
-                    maxHeight: 96,
-                    minHeight: 56,
-                    backgroundColor: superficie.tarjeta,
-                    borderWidth: 1,
-                    borderColor: borde.input,
-                    borderRadius: radio.xl,
-                    paddingVertical: espacio.xl,
-                    paddingHorizontal: espacio['3xl'],
-                    fontFamily: 'DMSans_400Regular',
-                    fontSize: 14,
-                    lineHeight: 20,
-                    color: texto.principal,
-                  }}
-                  accessibilityLabel="Mensaje para el dueño"
-                />
-                <PressableScale
-                  onPress={() =>
-                    interes.mutate({
-                      solicitudId: solicitud.id,
-                      mensaje: presentacion.trim() || MENSAJE_INTERES,
-                    })
-                  }
-                  disabled={interes.isPending}
-                  fuerza="fuerte"
-                  haptico="exito"
-                  accessibilityRole="button"
-                  accessibilityLabel="Enviar mi interés al dueño"
-                  style={{
-                    width: 56,
-                    height: 56,
-                    borderRadius: radio.xl,
-                    backgroundColor: verde.primario,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Icono nombre="send" tamano={22} color={texto.sobreAccion} />
-                </PressableScale>
-              </View>
-            ) : contraparte ? (
-              <Button
-                titulo="Contactar"
-                variante="secundario"
-                icono="chat_bubble"
-                completo
-                onPress={() => setSheetContacto(true)}
-                style={{ flex: 1 }}
-              />
-            ) : null}
-          </View>
         </View>
       </ScrollView>
 
