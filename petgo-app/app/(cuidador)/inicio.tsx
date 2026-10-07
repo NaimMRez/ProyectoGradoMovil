@@ -48,7 +48,7 @@ export default function InicioCuidador() {
   const noLeidas = useNoLeidas();
 
   const mapa = useRef<MapView>(null);
-  const { origen } = origenDeBusqueda(ubicacion.punto);
+  const { origen } = origenDeBusqueda(ubicacion.punto, usuario.ubicacion ?? null);
   const regionDeBusqueda = useMemo(
     () => regionDesde(origen),
     [origen.lat, origen.lng],

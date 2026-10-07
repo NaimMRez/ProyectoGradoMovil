@@ -39,6 +39,8 @@ export type Usuario = {
   metaEtiqueta: string;
   /** "Dueño de mascota" / "Cuidador / paseador", para el chip del perfil. */
   rolEtiqueta: string;
+  /** Sólo viene en el propio usuario de la sesión. `null` si se saltó el paso. */
+  ubicacion?: UbicacionGuardada | null;
 };
 
 /**
@@ -58,6 +60,8 @@ export type DatosPerfil = {
   telefono: string;
   zona: string;
   fotoUrl?: string | null;
+  /** Omitirla deja la guardada como está; `null` la borra. */
+  ubicacion?: UbicacionGuardada | null;
 };
 
 /** Lo que viaja al crear o editar una mascota. Sin `id` ni etiquetas. */
@@ -71,6 +75,13 @@ export type DatosMascota = {
   notas: string;
   fotoUrl?: string | null;
 };
+
+/**
+ * La ubicación guardada de uno mismo. **Nunca llega de otro usuario**: el
+ * serializador público del backend no la incluye, para que un cuidador no
+ * reciba el domicilio del dueño con sólo abrir una solicitud.
+ */
+export type UbicacionGuardada = { lat: number; lng: number; direccion: string };
 
 export type Sexo = 'Macho' | 'Hembra';
 export type Tamano = 'Pequeño' | 'Mediano' | 'Grande';

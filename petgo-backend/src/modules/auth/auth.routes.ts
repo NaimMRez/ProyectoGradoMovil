@@ -50,6 +50,27 @@ function serializarUsuario(u: UsuarioFila) {
   };
 }
 
+/**
+ * Lo que se le manda a uno mismo: lo público más su ubicación guardada.
+ *
+ * Son dos listas y no una porque el serializador público lo consume también la
+ * contraparte. Con las coordenadas dentro, cualquier cuidador recibiría el
+ * domicilio del dueño con sólo abrir una solicitud.
+ */
+const CAMPOS_PROPIOS = {
+  id: true,
+  nombre: true,
+  correo: true,
+  telefono: true,
+  rol: true,
+  zona: true,
+  fotoUrl: true,
+  paseosCompletados: true,
+  lat: true,
+  lng: true,
+  direccion: true,
+} as const;
+
 const CAMPOS_PUBLICOS = {
   id: true,
   nombre: true,
@@ -91,6 +112,34 @@ const correoSchema = z
     }
   });
 
+export type UsuarioPropio = UsuarioFila & {
+  lat: number | null;
+  lng: number | null;
+  direccion: string | null;
+};
+
+/** Uno mismo, con su ubicación guardada. Nunca para la contraparte. */
+function serializarMiUsuario(u: UsuarioPropio) {
+  return {
+    ...serializarUsuario(u),
+    // Un objeto y no tres campos sueltos: o están los tres o no hay ubicación,
+    // y así la app no tiene que comprobar nulos por separado.
+    ubicacion:
+      u.lat != null && u.lng != null
+        ? { lat: u.lat, lng: u.lng, direccion: u.direccion ?? '' }
+        : null,
+  };
+}
+
+/** La ubicación guardada. `null` la borra; omitirla la deja como está. */
+const ubicacionSchema = z
+  .object({
+    lat: z.number().min(-90).max(90),
+    lng: z.number().min(-180).max(180),
+    direccion: z.string().trim().min(1, 'Indica una dirección de referencia').max(200),
+  })
+  .nullable();
+
 export const registroSchema = z.object({
   nombre: z.string().trim().min(2, 'Ingresa tu nombre completo').max(80),
   correo: correoSchema,
@@ -119,6 +168,8 @@ const perfilSchema = z.object({
     .union([z.url().max(500), z.literal('')])
     .nullish()
     .transform((v) => v || null),
+  /** Opcional: omitirla deja la guardada como está. */
+  ubicacion: ubicacionSchema.optional(),
 });
 
 /**
@@ -164,11 +215,11 @@ rutasAuth.post(
         // Un cuidador nuevo arranca en cero paseos; un dueño no tiene contador.
         paseosCompletados: datos.rol === Rol.cuidador ? 0 : null,
       },
-      select: CAMPOS_PUBLICOS,
+      select: CAMPOS_PROPIOS,
     });
 
     res.status(201).json({
-      usuario: serializarUsuario(usuario),
+      usuario: serializarMiUsuario(usuario),
       token: firmarToken({ usuarioId: usuario.id, rol: usuario.rol }),
     });
   }),
@@ -182,7 +233,7 @@ rutasAuth.post(
 
     const usuario = await prisma.usuario.findUnique({
       where: { correo: datos.correo },
-      select: { ...CAMPOS_PUBLICOS, claveHash: true },
+      select: { ...CAMPOS_PROPIOS, claveHash: true },
     });
 
     // Mismo mensaje para "no existe ese correo" y "la contraseña no es esa": si
@@ -194,7 +245,7 @@ rutasAuth.post(
     const { claveHash: _, ...publico } = usuario;
 
     res.json({
-      usuario: serializarUsuario(publico),
+      usuario: serializarMiUsuario(publico),
       token: firmarToken({ usuarioId: usuario.id, rol: usuario.rol }),
     });
   }),
@@ -209,12 +260,12 @@ rutasAuth.get(
 
     const usuario = await prisma.usuario.findUnique({
       where: { id: usuarioId },
-      select: CAMPOS_PUBLICOS,
+      select: CAMPOS_PROPIOS,
     });
 
     if (!usuario) throw errorNoAutenticado('Tu cuenta ya no existe');
 
-    res.json(serializarUsuario(usuario));
+    res.json(serializarMiUsuario(usuario));
   }),
 );
 
@@ -234,13 +285,23 @@ rutasAuth.patch(
     });
     if (ocupado) throw errorConflicto('Ese correo ya está registrado');
 
+    const { ubicacion, ...resto } = datos;
+
     const usuario = await prisma.usuario.update({
       where: { id: usuarioId },
-      data: datos,
-      select: CAMPOS_PUBLICOS,
+      data: {
+        ...resto,
+        // `undefined` deja la columna como está; `null` la borra.
+        ...(ubicacion === undefined
+          ? {}
+          : ubicacion === null
+            ? { lat: null, lng: null, direccion: null }
+            : { lat: ubicacion.lat, lng: ubicacion.lng, direccion: ubicacion.direccion }),
+      },
+      select: CAMPOS_PROPIOS,
     });
 
-    res.json({ datos: serializarUsuario(usuario), toast: 'Perfil actualizado' });
+    res.json({ datos: serializarMiUsuario(usuario), toast: 'Perfil actualizado' });
   }),
 );
 

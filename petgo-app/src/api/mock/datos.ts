@@ -48,6 +48,7 @@ export const CAMILA: Usuario = {
   paseosCompletados: null,
   metaEtiqueta: 'Dueña de mascota',
   rolEtiqueta: 'Dueño de mascota',
+  ubicacion: { lat: -17.383, lng: -66.175, direccion: 'Av. América #1204, Sarco' },
 };
 
 export const DIEGO: Usuario = {
@@ -62,6 +63,7 @@ export const DIEGO: Usuario = {
   paseosCompletados: 34,
   metaEtiqueta: 'Cuidador · 34 paseos',
   rolEtiqueta: 'Cuidador / paseador',
+  ubicacion: { lat: -17.3845, lng: -66.1655, direccion: 'Calle Bolívar #340, Cercado' },
 };
 
 export const ANA: Usuario = {
@@ -76,6 +78,7 @@ export const ANA: Usuario = {
   paseosCompletados: 12,
   metaEtiqueta: 'Cuidadora · 12 paseos',
   rolEtiqueta: 'Cuidador / paseador',
+  ubicacion: { lat: -17.376, lng: -66.152, direccion: 'Av. Pando #210, Cala Cala' },
 };
 
 export const LUIS: Usuario = {

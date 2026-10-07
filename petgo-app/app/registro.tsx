@@ -18,7 +18,7 @@ import { BotonIcono } from '../src/components/Button';
 import PressableScale from '../src/components/PressableScale';
 import Texto from '../src/components/Texto';
 import { ErrorApi, type Rol } from '../src/api/tipos';
-import { inicioSegunRol, useSesion } from '../src/estado/sesion';
+import { useSesion } from '../src/estado/sesion';
 import { useToast } from '../src/estado/toast';
 import { acceso, superficie } from '../src/theme/colors';
 import { espacio, profundidad, radio } from '../src/theme/layout';
@@ -256,8 +256,10 @@ export default function Registro() {
 
     setEnviando(true);
     try {
-      const usuario = await registrarse({ nombre, correo, telefono, clave, rol: elegido });
-      router.replace(inicioSegunRol(usuario.rol));
+      await registrarse({ nombre, correo, telefono, clave, rol: elegido });
+      // A la ubicación y no al inicio: es el único momento en que pedirla no
+      // interrumpe nada. Esa pantalla se puede saltar y lleva al inicio igual.
+      router.replace('/ubicacion');
     } catch (fallo) {
       mostrar(fallo instanceof ErrorApi ? fallo.message : 'No pudimos crear tu cuenta', {
         tono: 'aviso',

@@ -195,6 +195,8 @@ export async function actualizarPerfil(
   const nombre = datos.nombre.trim();
   const usuario: Usuario = {
     ...USUARIOS[indice],
+    // `undefined` deja la guardada como está; `null` la borra.
+    ...(datos.ubicacion === undefined ? {} : { ubicacion: datos.ubicacion }),
     nombre,
     primerNombre: nombre.split(/\s+/)[0] || nombre,
     correo,

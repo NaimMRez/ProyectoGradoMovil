@@ -225,6 +225,23 @@ prueba('el Cercado se reconoce y La Paz no', () => {
   assert.equal(estaEnElCercado({ lat: 37.42, lng: -122.08 }), false, 'Mountain View');
 });
 
+prueba('sin GPS se busca desde la ubicación guardada, no desde el centro', () => {
+  // El centro del Cercado no es la casa de nadie: a un cuidador de Sarco que
+  // niega el permiso, buscar desde ahí le enseña paseos al otro lado.
+  const sarco = { lat: -17.383, lng: -66.175 };
+
+  const conGuardada = origenDeBusqueda(null, sarco);
+  assert.deepEqual(conGuardada.origen, sarco);
+  assert.equal(conGuardada.esReal, false, 'no es su posición real, es un respaldo');
+
+  // Sin ninguna de las dos sigue cayendo al centro, como antes.
+  assert.deepEqual(origenDeBusqueda(null, null).origen, CENTRO_CERCADO);
+
+  // Y el GPS manda sobre la guardada cuando lo hay.
+  const otra = { lat: -17.37, lng: -66.15 };
+  assert.deepEqual(origenDeBusqueda(otra, sarco).origen, otra);
+});
+
 prueba('el Cercado y el área metropolitana son dos preguntas distintas', () => {
   // El caso que destapó el bug: con un único radio de 40 km, un punto de
   // recogida en Quillacollo se daba por del Cercado y no avisaba de nada.

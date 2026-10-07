@@ -69,8 +69,20 @@ model Usuario {
   /// toda la reputación que el cliente quiso.
   paseosCompletados Int? @map("paseos_completados")
 
-  lat Float?
-  lng Float?
+  /// Dónde vive o dónde suele estar. Se pide al crear la cuenta y se puede
+  /// saltar, así que puede no existir.
+  ///
+  /// Para el dueño es el punto de recogida por defecto al publicar; para el
+  /// cuidador, el origen de búsqueda cuando el GPS está denegado o falla —hasta
+  /// ahora en ese caso se caía al centro del Cercado, que es arbitrario.
+  ///
+  /// **No viaja en la serialización pública.** El mismo serializador se usa
+  /// para uno mismo y para la contraparte: si estos campos estuvieran ahí,
+  /// cualquier cuidador recibiría el domicilio del dueño con sólo abrir una
+  /// solicitud.
+  lat       Float?
+  lng       Float?
+  direccion String?
 
   /// La mantiene un trigger desde lat/lng. Nunca escribir desde Prisma.
   ubicacion Unsupported("geography(Point, 4326)")?

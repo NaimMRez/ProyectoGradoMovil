@@ -24,6 +24,7 @@ import {
   fechaHora,
   unirNombres,
 } from '../src/api/mock/formato';
+import { useUsuario } from '../src/estado/sesion';
 import { borde, superficie, texto, verde } from '../src/theme/colors';
 import { espacio, radio } from '../src/theme/layout';
 import { curvaCSS, duracion as duracionMotion } from '../src/theme/motion';
@@ -108,6 +109,7 @@ function Etiqueta({ children }: { children: string }) {
  */
 export default function Publicar() {
   const insets = useSafeAreaInsets();
+  const usuario = useUsuario();
   const mascotas = useMascotas();
   const crear = useCrearSolicitud();
 
@@ -510,6 +512,46 @@ export default function Publicar() {
                   </Texto>
                 </PressableScale>
               )}
+
+              {/* El atajo a la ubicación guardada. Sólo mientras no se haya
+                  elegido nada: una vez puesto el punto, lo que hace falta es
+                  cambiarlo, y para eso ya está la vista previa. Quien se saltó
+                  el paso al registrarse no ve este botón y publica como antes. */}
+              {!punto && usuario.ubicacion ? (
+                <PressableScale
+                  fuerza="suave"
+                  accessibilityRole="button"
+                  accessibilityLabel={`Usar mi ubicación guardada: ${usuario.ubicacion.direccion}`}
+                  onPress={() => {
+                    setPunto({ lat: usuario.ubicacion!.lat, lng: usuario.ubicacion!.lng });
+                    // La dirección también: guardamos las dos para que esto sea
+                    // un toque y no un toque más rellenar el campo de abajo.
+                    if (!direccion.trim()) setDireccion(usuario.ubicacion!.direccion);
+                  }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: espacio.lg,
+                    backgroundColor: superficie.tarjeta,
+                    borderWidth: 1,
+                    borderColor: borde.input,
+                    borderRadius: radio.xl,
+                    paddingVertical: espacio.xxl,
+                    paddingHorizontal: espacio['3xl'],
+                    marginTop: espacio.lg,
+                  }}
+                >
+                  <Icono nombre="home" tamano={18} color={verde.primario} />
+                  <View style={{ flex: 1 }}>
+                    <Texto variante="boton" color={verde.texto}>
+                      Usar mi ubicación guardada
+                    </Texto>
+                    <Texto variante="caption" color={texto.terciario} numberOfLines={1}>
+                      {usuario.ubicacion.direccion}
+                    </Texto>
+                  </View>
+                </PressableScale>
+              ) : null}
             </View>
 
             <Campo

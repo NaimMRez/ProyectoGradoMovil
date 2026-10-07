@@ -16,6 +16,7 @@ import { toastFiltros } from '../../src/api/mock/adaptador';
 import { plural } from '../../src/api/mock/formato';
 import { FILTROS_POR_DEFECTO, type Filtros, type Solicitud } from '../../src/api/tipos';
 import { useToast } from '../../src/estado/toast';
+import { useUsuario } from '../../src/estado/sesion';
 import { useUbicacion } from '../../src/estado/ubicacion';
 import { origenDeBusqueda } from '../../src/utiles/geo';
 import { chrome, superficie, texto, verde } from '../../src/theme/colors';
@@ -68,12 +69,13 @@ export default function MapaCompleto() {
   const [sheetFiltros, setSheetFiltros] = useState(false);
   const [elegida, setElegida] = useState<Solicitud | null>(null);
 
+  const usuario = useUsuario();
   const ubicacion = useUbicacion();
   const cercanas = useSolicitudesCercanas(filtros, ubicacion.punto);
   const cuantas = cercanas.data?.length ?? 0;
 
   const mapa = useRef<MapView>(null);
-  const { origen } = origenDeBusqueda(ubicacion.punto);
+  const { origen } = origenDeBusqueda(ubicacion.punto, usuario.ubicacion ?? null);
   // El mapa completo entra con un zoom mayor que el del inicio: aquí se explora.
   const regionDeBusqueda = useMemo(
     () => regionDesde(origen, 0.04),

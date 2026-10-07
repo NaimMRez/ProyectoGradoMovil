@@ -70,7 +70,11 @@ export function estaEnCochabamba(punto: Punto): boolean {
  * real usa siempre la posición que le manda el dispositivo, sin excepciones:
  * un cuidador de La Paz no debe ver paseos de Cochabamba.
  */
-export function origenDeBusqueda(punto: Punto | null): {
+export function origenDeBusqueda(
+  punto: Punto | null,
+  /** La que el cuidador guardó al crear su cuenta. Mejor respaldo que el centro. */
+  guardada: Punto | null = null,
+): {
   origen: Punto;
   esReal: boolean;
 } {
@@ -78,5 +82,11 @@ export function origenDeBusqueda(punto: Punto | null): {
   // del Cercado: a un cuidador de Quillacollo hay que buscarle desde donde
   // está, no desde el centro de una ciudad que tiene al lado.
   if (punto && estaEnCochabamba(punto)) return { origen: punto, esReal: true };
+
+  // Sin GPS, su propia ubicación antes que el centro del Cercado. El centro no
+  // es la casa de nadie: para un cuidador de Sarco, buscar desde ahí le enseña
+  // paseos al otro lado de la ciudad.
+  if (guardada) return { origen: guardada, esReal: false };
+
   return { origen: CENTRO_CERCADO, esReal: false };
 }
