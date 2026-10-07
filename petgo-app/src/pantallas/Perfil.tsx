@@ -12,8 +12,7 @@ import Texto from '../components/Texto';
 import { useMascotas } from '../api/hooks';
 import { plural } from '../api/mock/formato';
 import { useSesion, useUsuario } from '../estado/sesion';
-import { useToast } from '../estado/toast';
-import { borde, superficie, texto, verde } from '../theme/colors';
+import { ambar, borde, superficie, texto, verde } from '../theme/colors';
 import { espacio, radio } from '../theme/layout';
 
 /** Fila de dato: icono, etiqueta y valor a la derecha. */
@@ -56,11 +55,14 @@ function FilaAccion({
   icono,
   etiqueta,
   onPress,
+  pendiente = false,
   ultima,
 }: {
   icono: NombreIcono;
   etiqueta: string;
   onPress: () => void;
+  /** Marca la fila como algo que al usuario le falta hacer. */
+  pendiente?: boolean;
   ultima?: boolean;
 }) {
   return (
@@ -81,6 +83,12 @@ function FilaAccion({
         <Texto variante="cuerpo" color={texto.fuerte} style={{ flex: 1, fontFamily: 'DMSans_500Medium' }}>
           {etiqueta}
         </Texto>
+        {/* Un pendiente que no se ve no es un pendiente: quien se saltó el
+            paso al registrarse no tiene forma de acordarse si nada se lo
+            recuerda donde puede arreglarlo. */}
+        {pendiente ? (
+          <Icono nombre="error_outline" tamano={19} color={ambar.icono} />
+        ) : null}
         <Icono nombre="chevron_right" tamano={19} color={texto.inactivo} />
       </PressableScale>
       {!ultima ? <Divisor style={{ backgroundColor: borde.divisorTenue }} /> : null}
@@ -99,7 +107,6 @@ function FilaAccion({
 export function Perfil() {
   const usuario = useUsuario();
   const { salir } = useSesion();
-  const { mostrar } = useToast();
   const insets = useSafeAreaInsets();
   const mascotas = useMascotas();
 
@@ -112,9 +119,6 @@ export function Perfil() {
     router.dismissAll();
     router.replace('/login');
   };
-
-  const pendiente = (que: string) => () =>
-    mostrar(`${que} todavía no está disponible`, { tono: 'aviso' });
 
   return (
     <Pantalla conTabs contentContainerStyle={{ paddingTop: insets.top + espacio.xl }}>
@@ -163,7 +167,6 @@ export function Perfil() {
       >
         <FilaDato icono="mail" etiqueta="Correo" valor={usuario.correo} />
         <FilaDato icono="call" etiqueta="Teléfono" valor={usuario.telefono} />
-        <FilaDato icono="place" etiqueta="Zona" valor={usuario.zona} />
         {esDueno ? (
           <FilaDato
             icono="pets"
@@ -197,12 +200,17 @@ export function Perfil() {
           onPress={() => router.push('/perfil/editar')}
         />
         <FilaAccion
+          icono="place"
+          etiqueta="Ubicación de referencia"
+          onPress={() => router.push('/perfil/ubicacion')}
+          pendiente={!usuario.ubicacion}
+        />
+        <FilaAccion
           icono="lock"
           etiqueta="Cambiar contraseña"
           onPress={() => router.push('/perfil/clave')}
+          ultima
         />
-        <FilaAccion icono="settings" etiqueta="Configuración" onPress={pendiente('La configuración')} />
-        <FilaAccion icono="help" etiqueta="Ayuda" onPress={pendiente('La ayuda')} ultima />
       </Card>
 
       <Button

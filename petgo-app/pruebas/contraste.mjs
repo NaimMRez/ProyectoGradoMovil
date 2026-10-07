@@ -111,6 +111,12 @@ ok('el marcador activo se separa del resto', LIMA, MENTA, SUP_MIN);
 // una base de mapa muy clara.
 ok('el aro del punto de recogida', TARJETA, LIMA, SUP_MIN);
 
+console.log('── AVISO DE UBICACIÓN PENDIENTE ──');
+// El icono ámbar de la fila "Ubicación de referencia" y la franja de la
+// pantalla a la que lleva, mientras no haya nada guardado.
+ok('icono de pendiente sobre la tarjeta', val('ambar', 'icono'), TARJETA, TEXTO_MIN);
+ok('texto de la franja', val('ambar', 'cuerpo'), val('ambar', 'fondo'), TEXTO_MIN);
+
 console.log('── FICHA DE USUARIO ──');
 // La ficha que se abre al tocar la foto en el chat y en el detalle. Las filas
 // de datos van sobre la tarjeta blanca del sheet.
