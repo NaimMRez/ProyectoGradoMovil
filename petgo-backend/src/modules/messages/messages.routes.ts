@@ -6,6 +6,7 @@ import { prisma } from '../../lib/prisma.js';
 import { asincrono, errorNoEncontrado, errorProhibido } from '../../lib/errores.js';
 import { fechaHora, hora, horaODia } from '../../lib/fechas.js';
 import { bolivianos, codigoSolicitud, duracion, unirNombres } from '../../lib/texto.js';
+import { ETIQUETA_ESTADO } from '../requests/requests.serializer.js';
 import { exigirSesion, sesionDe } from '../../middleware/auth.js';
 import { paramDe, validar } from '../../middleware/validar.js';
 import { emitirA } from '../../realtime/socket.js';
@@ -111,6 +112,11 @@ function serializarConversacion(
     solicitud: {
       id: solicitud.id,
       codigo,
+      // El estado viaja al chat para que la cabecera pueda decir en qué punto
+      // está el trato. Sin él, dos conversaciones idénticas —una todavía por
+      // decidir y otra ya cerrada— se ven iguales.
+      estado: solicitud.estado,
+      estadoEtiqueta: ETIQUETA_ESTADO[solicitud.estado],
       mascotasEtiqueta: nombres,
       fechaEtiqueta: fechaHora(solicitud.fechaHora),
       duracionEtiqueta: duracion(solicitud.duracionMin),

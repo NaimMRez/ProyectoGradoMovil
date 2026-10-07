@@ -11,6 +11,8 @@ import { Avatar } from '../../src/components/PhotoPlaceholder';
 import PhotoPlaceholder from '../../src/components/PhotoPlaceholder';
 import PressableScale from '../../src/components/PressableScale';
 import SheetConfirmar from '../../src/components/SheetConfirmar';
+import SheetPerfilUsuario from '../../src/components/SheetPerfilUsuario';
+import StatusBadge from '../../src/components/StatusBadge';
 import { Skeleton } from '../../src/components/Skeleton';
 import Texto from '../../src/components/Texto';
 import {
@@ -94,6 +96,7 @@ export default function Conversacion() {
   const enviar = useEnviarMensaje(id);
   const aceptar = useAceptarInteresado();
   const [confirmando, setConfirmando] = useState(false);
+  const [verPerfil, setVerPerfil] = useState(false);
 
   const cuantos = mensajes.data?.length ?? 0;
 
@@ -156,7 +159,16 @@ export default function Conversacion() {
           />
 
           {contraparte ? (
-            <>
+            // La foto y el nombre abren la ficha de la otra persona, como en
+            // WhatsApp. Es el único sitio del chat donde se puede saber quién
+            // es: hasta ahora el nombre y el rol eran todo lo que se veía.
+            <PressableScale
+              onPress={() => setVerPerfil(true)}
+              fuerza="suave"
+              accessibilityRole="button"
+              accessibilityLabel={`Ver el perfil de ${contraparte.nombre}`}
+              style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: espacio.xl }}
+            >
               <Avatar nombre={contraparte.nombre} fotoUrl={contraparte.fotoUrl} tamano={40} />
               <View style={{ flex: 1 }}>
                 <Texto variante="nombre" color={texto.principal} numberOfLines={1}>
@@ -166,7 +178,7 @@ export default function Conversacion() {
                   {contraparte.metaEtiqueta}
                 </Texto>
               </View>
-            </>
+            </PressableScale>
           ) : (
             <Skeleton alto={40} ancho="60%" radioForma={radio.md} />
           )}
@@ -208,6 +220,9 @@ export default function Conversacion() {
                 {`${vinculada.fechaEtiqueta} · ${vinculada.duracionEtiqueta} · ${vinculada.pagoEtiqueta}`}
               </Texto>
             </View>
+            {/* En qué punto está el trato. Sin esto, una conversación todavía
+                por decidir y una con el paseo ya aceptado se ven iguales. */}
+            <StatusBadge estado={vinculada.estado} etiqueta={vinculada.estadoEtiqueta} />
             <Icono nombre="chevron_right" tamano={18} color={texto.terciario} />
           </PressableScale>
         ) : null}
@@ -356,6 +371,15 @@ export default function Conversacion() {
         </PressableScale>
       </View>
       )}
+
+      <SheetPerfilUsuario
+        abierto={verPerfil}
+        usuario={contraparte ?? null}
+        // El teléfono sólo con el trato cerrado: antes de que el dueño acepte,
+        // cualquiera abre un hilo con sólo ofrecerse.
+        conTelefono={Boolean(vinculada && vinculada.estado !== 'publicada')}
+        onCerrar={() => setVerPerfil(false)}
+      />
 
       <SheetConfirmar
         abierto={confirmando}

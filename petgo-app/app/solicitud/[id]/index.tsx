@@ -12,12 +12,12 @@ import Mapa, { PinUbicacion, regionCercana } from '../../../src/components/Mapa'
 import PhotoPlaceholder, { Avatar } from '../../../src/components/PhotoPlaceholder';
 import PressableScale from '../../../src/components/PressableScale';
 import SheetContacto from '../../../src/components/SheetContacto';
+import SheetPerfilUsuario from '../../../src/components/SheetPerfilUsuario';
 import { Skeleton } from '../../../src/components/Skeleton';
 import StatusBadge from '../../../src/components/StatusBadge';
 import Texto from '../../../src/components/Texto';
 import { Divisor } from '../../../src/components/Pantalla';
 import { useManifestarInteres, useSolicitud } from '../../../src/api/hooks';
-import { USUARIOS } from '../../../src/api/mock/datos';
 import { puedeManifestarInteres, tieneConversacion } from '../../../src/api/estados';
 import { MENSAJE_INTERES } from '../../../src/api/tipos';
 import { useUsuario } from '../../../src/estado/sesion';
@@ -76,6 +76,7 @@ export default function DetalleSolicitud() {
   const insets = useSafeAreaInsets();
 
   const [sheetContacto, setSheetContacto] = useState(false);
+  const [verPerfil, setVerPerfil] = useState(false);
   const [presentacion, setPresentacion] = useState(MENSAJE_INTERES);
 
   const esDueno = usuario.rol === 'dueno';
@@ -110,10 +111,10 @@ export default function DetalleSolicitud() {
     );
   }
 
-  const contraparteId = esDueno ? solicitud.cuidadorId : solicitud.duenoId;
-  const contraparte = contraparteId
-    ? (USUARIOS.find((u) => u.id === contraparteId) ?? null)
-    : null;
+  // La contraparte viene serializada del servidor. Antes se resolvía buscando
+  // en la lista de usuarios del adaptador simulado, que contra el backend real
+  // no contiene a nadie: el cuidador veía el detalle sin saber quién lo publicó.
+  const contraparte = esDueno ? solicitud.cuidador : solicitud.dueno;
 
   const puedeOfrecerse = !esDueno && puedeManifestarInteres(solicitud, usuario.id);
 
@@ -416,30 +417,48 @@ export default function DetalleSolicitud() {
           {contraparte ? (
             <Card nivel="raised" style={{ padding: espacio['3xl'], gap: espacio['3xl'] }}>
               <Texto variante="tituloDenso" color={texto.fuerte}>
-                {esDueno ? 'Cuidador asignado' : 'Dueño de la mascota'}
+                {esDueno ? 'Cuidador asignado' : 'Quién publica el paseo'}
               </Texto>
 
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: espacio.xxl }}>
-                <Avatar nombre={contraparte.nombre} fotoUrl={contraparte.fotoUrl} tamano={52} />
-                <View style={{ flex: 1 }}>
-                  <Texto variante="nombreS" color={texto.principal} numberOfLines={1}>
-                    {contraparte.nombre}
-                  </Texto>
-                  <Texto variante="meta" color={texto.terciario}>
-                    {contraparte.metaEtiqueta}
-                  </Texto>
-                </View>
-                <BotonIcono
-                  icono="chat"
-                  lado={44}
-                  tamanoIcono={21}
-                  radioBoton={radio.lg}
-                  fondo={superficie.pildora}
-                  colorBorde={null}
-                  color={verde.heroe}
-                  onPress={() => solicitud.hiloId && router.push(`/chat/${solicitud.hiloId}`)}
-                  accessibilityLabel={`Chatear con ${contraparte.primerNombre}`}
-                />
+                {/* La misma ficha que en el chat: tocar la foto dice quién es.
+                    Si sólo estuviera en el chat, el cuidador tendría que
+                    ofrecerse para poder mirar a quién se está ofreciendo. */}
+                <PressableScale
+                  onPress={() => setVerPerfil(true)}
+                  fuerza="suave"
+                  accessibilityRole="button"
+                  accessibilityLabel={`Ver el perfil de ${contraparte.nombre}`}
+                  style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: espacio.xxl }}
+                >
+                  <Avatar nombre={contraparte.nombre} fotoUrl={contraparte.fotoUrl} tamano={52} />
+                  <View style={{ flex: 1 }}>
+                    <Texto variante="nombreS" color={texto.principal} numberOfLines={1}>
+                      {contraparte.nombre}
+                    </Texto>
+                    <Texto variante="meta" color={texto.terciario}>
+                      {contraparte.metaEtiqueta}
+                    </Texto>
+                  </View>
+                </PressableScale>
+                {/* `hiloId` es el del cuidador asignado y `miInteresId` el
+                    propio: antes de que el dueño elija, un cuidador que se
+                    ofreció ya tiene su hilo aunque la solicitud no lo tenga. */}
+                {solicitud.hiloId ?? solicitud.miInteresId ? (
+                  <BotonIcono
+                    icono="chat"
+                    lado={44}
+                    tamanoIcono={21}
+                    radioBoton={radio.lg}
+                    fondo={superficie.pildora}
+                    colorBorde={null}
+                    color={verde.heroe}
+                    onPress={() =>
+                      router.push(`/chat/${solicitud.hiloId ?? solicitud.miInteresId!}`)
+                    }
+                    accessibilityLabel={`Chatear con ${contraparte.primerNombre}`}
+                  />
+                ) : null}
               </View>
             </Card>
           ) : null}
@@ -467,6 +486,13 @@ export default function DetalleSolicitud() {
 
         </View>
       </ScrollView>
+
+      <SheetPerfilUsuario
+        abierto={verPerfil}
+        usuario={contraparte}
+        conTelefono={solicitud.estado !== 'publicada'}
+        onCerrar={() => setVerPerfil(false)}
+      />
 
       <SheetContacto
         abierto={sheetContacto}

@@ -1,4 +1,5 @@
 import { EstadoServicio } from '../../generated/prisma/enums.js';
+import { serializarUsuario } from '../auth/auth.routes.js';
 import { diaRelativo, fechaHora, hora } from '../../lib/fechas.js';
 import {
   bolivianos,
@@ -25,7 +26,7 @@ import {
 
 // ── Etiquetas de estado ─────────────────────────────────────────────────────
 
-const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
+export const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
   publicada: 'Publicada',
   aceptada: 'Aceptada',
   programada: 'Programada',
@@ -157,6 +158,8 @@ export type SolicitudFila = {
   lng: number;
   notas: string;
   mascotas: { mascota: MascotaFila }[];
+  dueno?: Parameters<typeof serializarUsuario>[0];
+  cuidador?: Parameters<typeof serializarUsuario>[0] | null;
   eventos?: EventoFila[];
   _count?: { intereses: number };
 };
@@ -205,6 +208,15 @@ export function serializarSolicitud(fila: SolicitudFila, opciones: OpcionesSolic
     awaitingConfirmation: fila.awaitingConfirmation,
 
     duenoId: fila.duenoId,
+    /**
+     * Las dos partes, ya serializadas.
+     *
+     * El cuidador necesita ver quién publica el paseo antes de ofrecerse, y el
+     * dueño a quién le asignó el suyo. Van aquí y no se resuelven en la app:
+     * sólo el servidor conoce a todos los usuarios.
+     */
+    dueno: fila.dueno ? serializarUsuario(fila.dueno) : null,
+    cuidador: fila.cuidador ? serializarUsuario(fila.cuidador) : null,
     cuidadorId: fila.cuidadorId,
 
     mascotas,

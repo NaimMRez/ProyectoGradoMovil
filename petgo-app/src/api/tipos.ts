@@ -113,6 +113,10 @@ export type Solicitud = {
   miInteresId: string | null;
   /** El hilo con el cuidador asignado. Por donde entran los dos al chat. */
   hiloId: string | null;
+  /** Quién publica el paseo. Lo resuelve el servidor, no la app. */
+  dueno: Usuario | null;
+  /** Quién lo hará, si ya está asignado. */
+  cuidador: Usuario | null;
   /**
    * El cuidador marcó el fin del paseo y falta que el dueño cierre el
    * servicio. Mientras esté activa, el cuidador no puede avanzar más.
@@ -213,7 +217,15 @@ export type Conversacion = {
   contraparte: Usuario;
   solicitud: Pick<
     Solicitud,
-    'id' | 'codigo' | 'mascotasEtiqueta' | 'fechaEtiqueta' | 'duracionEtiqueta' | 'pagoEtiqueta' | 'fotoUrl'
+    | 'id'
+    | 'codigo'
+    | 'estado'
+    | 'estadoEtiqueta'
+    | 'mascotasEtiqueta'
+    | 'fechaEtiqueta'
+    | 'duracionEtiqueta'
+    | 'pagoEtiqueta'
+    | 'fotoUrl'
   >;
   /** Último mensaje, truncado por la app con elipsis. */
   ultimoMensaje: string;

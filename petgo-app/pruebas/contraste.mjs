@@ -111,6 +111,16 @@ ok('el marcador activo se separa del resto', LIMA, MENTA, SUP_MIN);
 // una base de mapa muy clara.
 ok('el aro del punto de recogida', TARJETA, LIMA, SUP_MIN);
 
+console.log('── FICHA DE USUARIO ──');
+// La ficha que se abre al tocar la foto en el chat y en el detalle. Las filas
+// de datos van sobre la tarjeta blanca del sheet.
+ok('etiqueta de cada fila', val('texto', 'terciario'), TARJETA, TEXTO_MIN);
+ok('valor de cada fila', val('texto', 'fuerte'), TARJETA, TEXTO_MIN);
+ok('el icono de la fila', val('verde', 'primario'), TARJETA, 1.1);
+ok('el rol en su píldora', val('verde', 'texto'), val('superficie', 'pildora'), TEXTO_MIN);
+ok('la píldora del rol se separa', val('superficie', 'pildora'), TARJETA, SUP_MIN);
+ok('la nota del teléfono oculto', val('texto', 'terciario'), TARJETA, TEXTO_MIN);
+
 console.log('── AVISO DE INTERÉS YA ENVIADO ──');
 // Va en el pie del detalle, sobre el panel de apoyo, y es lo que sustituye al
 // botón cuando el cuidador ya se ofreció.

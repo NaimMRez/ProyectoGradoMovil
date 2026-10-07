@@ -503,6 +503,10 @@ export function serializarSolicitud(
     yaMeOfreci: opciones.yaMeOfreci ?? false,
     miInteresId: opciones.miInteresId ?? null,
     hiloId: opciones.hiloId ?? null,
+    dueno: USUARIOS.find((u) => u.id === cruda.duenoId) ?? null,
+    cuidador: cruda.cuidadorId
+      ? (USUARIOS.find((u) => u.id === cruda.cuidadorId) ?? null)
+      : null,
     awaitingConfirmation: cruda.awaitingConfirmation,
     duenoId: cruda.duenoId,
     cuidadorId: cruda.cuidadorId,
@@ -712,6 +716,8 @@ export function serializarConversacion(
     solicitud: {
       id: solicitud.id,
       codigo: solicitud.codigo,
+      estado: solicitud.estado,
+      estadoEtiqueta: solicitud.estadoEtiqueta,
       mascotasEtiqueta: solicitud.mascotasEtiqueta,
       fechaEtiqueta: solicitud.fechaEtiqueta,
       duracionEtiqueta: solicitud.duracionEtiqueta,

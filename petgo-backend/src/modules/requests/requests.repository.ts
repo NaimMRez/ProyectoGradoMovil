@@ -1,5 +1,6 @@
 import { Prisma } from '../../generated/prisma/client.js';
 import { prisma } from '../../lib/prisma.js';
+import { CAMPOS_PUBLICOS } from '../auth/auth.routes.js';
 import type { FiltrosCercanas } from './requests.schemas.js';
 
 /**
@@ -15,6 +16,11 @@ export const INCLUIR_SOLICITUD = {
   mascotas: { include: { mascota: true } },
   eventos: { orderBy: { creadoEn: 'asc' } },
   _count: { select: { intereses: true } },
+  // Las dos partes, para que la app no tenga que resolverlas por su cuenta.
+  // Antes el detalle las buscaba en la lista de usuarios del adaptador
+  // simulado, cosa que contra el servidor real no podía funcionar.
+  dueno: { select: CAMPOS_PUBLICOS },
+  cuidador: { select: CAMPOS_PUBLICOS },
 } satisfies Prisma.SolicitudInclude;
 
 /**
