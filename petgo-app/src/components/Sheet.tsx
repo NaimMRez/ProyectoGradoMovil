@@ -26,6 +26,20 @@ export type SheetProps = {
   /** Separación lateral. La vista previa del mapa flota; los demás van a ras. */
   flotante?: boolean;
   /**
+   * Deja sitio para la barra de tabs.
+   *
+   * Un sheet se posiciona contra el borde inferior de la pantalla y no sabe
+   * que la barra existe: flota sobre el contenido y la dibuja el navegador
+   * **después**, así que gana por orden y no por `zIndex`. Sin esto, los 70 pt
+   * de abajo del sheet quedan tapados — en la vista previa del mapa, justo el
+   * botón de "Ver solicitud".
+   *
+   * Es opt-in porque los sheets de publicar o del chat no tienen barra debajo,
+   * y subirlos los dejaría flotando en medio de la nada. Mismo nombre que la
+   * opción del toast, que existe por esta misma razón.
+   */
+  sobreTabs?: boolean;
+  /**
    * Sin arrastre para descartar.
    *
    * Para un sheet cuyo contenido ya se arrastra. El gesto de cierre está en
@@ -62,6 +76,7 @@ export function Sheet({
   onCerrar,
   sinBackdrop = false,
   flotante = false,
+  sobreTabs = false,
   sinArrastre = false,
   children,
   style,
@@ -74,6 +89,20 @@ export function Sheet({
   // pantalla como estimación para que la entrada no salga de demasiado abajo.
   const [alto, setAlto] = useState(altoPantalla * 0.5);
   const [montado, setMontado] = useState(abierto);
+
+  /**
+   * Cuánto se separa el panel del borde inferior.
+   *
+   * `alturaTabs` es lo que ocupa la barra flotante por encima del área segura,
+   * y sale del mismo sitio que usa `Pantalla` con `conTabs`: si la barra cambia
+   * de alto, los sheets se recolocan solos. El `espacio.xxl` extra es el aire
+   * que un sheet flotante deja contra lo que tenga debajo.
+   */
+  const despegado = flotante || sobreTabs;
+  const margenInferior =
+    (flotante ? espacio.xxl : 0) +
+    (sobreTabs ? medida.alturaTabs : 0) +
+    insets.bottom;
 
   const y = useSharedValue(alto);
   const inicio = useSharedValue(0);
@@ -185,14 +214,18 @@ export function Sheet({
               borderTopRightRadius: radio.sheet,
               paddingTop: espacio['3xl'],
               paddingHorizontal: espacio['4xl'],
-              paddingBottom: espacio['6xl'] + insets.bottom,
+              // El área segura va en el relleno porque el panel llega hasta el
+              // borde de la pantalla. Si se despega de él —`flotante` o
+              // `sobreTabs`— deja de hacer falta aquí y pasa al margen: contarla
+              // en los dos sitios dejaría un hueco del tamaño del indicador.
+              paddingBottom: espacio['6xl'] + (despegado ? 0 : insets.bottom),
             },
             flotante && {
               marginHorizontal: espacio.xl,
-              marginBottom: espacio.xxl + insets.bottom,
               borderRadius: radio.xxl,
               paddingBottom: espacio['4xl'],
             },
+            despegado && { marginBottom: margenInferior },
             profundidad.sheet,
             estiloPanel,
             style,

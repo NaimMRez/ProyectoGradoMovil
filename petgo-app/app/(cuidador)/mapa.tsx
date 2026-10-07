@@ -173,6 +173,7 @@ export default function MapaCompleto() {
         onCerrar={() => setElegida(null)}
         sinBackdrop
         flotante
+        sobreTabs
       >
         {elegida ? (
           <>

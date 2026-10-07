@@ -47,7 +47,9 @@ export function SheetFiltros({
   const [borrador, setBorrador] = useState<Filtros>(filtros);
 
   return (
-    <Sheet abierto={abierto} onCerrar={onCerrar}>
+    // `sobreTabs` fijo y no un prop: los dos únicos sitios que abren este
+    // sheet son el inicio y el mapa del cuidador, y los dos tienen barra.
+    <Sheet abierto={abierto} onCerrar={onCerrar} sobreTabs>
       <View
         style={{
           flexDirection: 'row',
