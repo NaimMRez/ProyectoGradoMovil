@@ -80,7 +80,7 @@ export default function CambiarClave() {
             value={actual}
             onChangeText={setActual}
             placeholder="La que usas ahora"
-            secureTextEntry
+            secreto
             autoCapitalize="none"
             textContentType="password"
           />
@@ -92,7 +92,7 @@ export default function CambiarClave() {
             value={nueva}
             onChangeText={setNueva}
             placeholder={`Al menos ${MINIMO} caracteres`}
-            secureTextEntry
+            secreto
             autoCapitalize="none"
             textContentType="newPassword"
             // El error sale mientras se escribe, no al enviar: enterarse de
@@ -105,7 +105,7 @@ export default function CambiarClave() {
             value={repetida}
             onChangeText={setRepetida}
             placeholder="La misma otra vez"
-            secureTextEntry
+            secreto
             autoCapitalize="none"
             textContentType="newPassword"
             error={noCoinciden ? 'Las dos no coinciden' : undefined}

@@ -111,6 +111,11 @@ ok('el marcador activo se separa del resto', LIMA, MENTA, SUP_MIN);
 // una base de mapa muy clara.
 ok('el aro del punto de recogida', TARJETA, LIMA, SUP_MIN);
 
+console.log('── OJO DE LAS CONTRASEÑAS ──');
+// Va dentro del campo, sobre su propio relleno. Es un control, no texto: el
+// mínimo que tiene que cumplir es el de los iconos no decorativos.
+ok('el ojo sobre el campo', val('texto', 'atenuado'), TARJETA, 3);
+
 console.log('── AVISO DE UBICACIÓN PENDIENTE ──');
 // El icono ámbar de la fila "Ubicación de referencia" y la franja de la
 // pantalla a la que lleva, mientras no haya nada guardado.

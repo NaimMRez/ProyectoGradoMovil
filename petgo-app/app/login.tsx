@@ -103,7 +103,7 @@ export default function Login() {
             setError(null);
           }}
           placeholder="••••••••"
-          secureTextEntry
+          secreto
           autoComplete="current-password"
           textContentType="password"
           error={error ?? undefined}

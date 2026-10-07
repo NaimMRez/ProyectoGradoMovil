@@ -160,6 +160,7 @@ export default function Registro() {
   const [correo, setCorreo] = useState('');
   const [telefono, setTelefono] = useState('');
   const [clave, setClave] = useState('');
+  const [claveRepetida, setClaveRepetida] = useState('');
   const [enviando, setEnviando] = useState(false);
 
   // 0 = pantalla partida · 1 = mitad elegida a pantalla completa.
@@ -229,6 +230,9 @@ export default function Registro() {
     transform: [{ translateY: interpolate(progreso.value, [0.55, 1], [18, 0], 'clamp') }],
   }));
 
+  /** Sólo cuando ya hay algo escrito: avisar sobre un campo vacío es ruido. */
+  const noCoinciden = claveRepetida.length > 0 && clave !== claveRepetida;
+
   const crear = async () => {
     if (enviando || !elegido) return;
 
@@ -251,6 +255,10 @@ export default function Registro() {
         tono: 'aviso',
         sobreTabs: false,
       });
+      return;
+    }
+    if (clave !== claveRepetida) {
+      mostrar('Las dos contraseñas no coinciden', { tono: 'aviso', sobreTabs: false });
       return;
     }
 
@@ -463,9 +471,20 @@ export default function Registro() {
                 value={clave}
                 onChangeText={setClave}
                 placeholder="Contraseña"
-                secureTextEntry
+                secreto
                 autoComplete="new-password"
                 ayuda="Mínimo 8 caracteres."
+              />
+              <Campo
+                value={claveRepetida}
+                onChangeText={setClaveRepetida}
+                placeholder="Repite la contraseña"
+                secreto
+                autoComplete="new-password"
+                // El error sale mientras se escribe, no al enviar: enterarse de
+                // que no coinciden después de pulsar "Crear cuenta" obliga a
+                // rehacer las dos, porque no se ven.
+                error={noCoinciden ? 'Las dos no coinciden' : undefined}
               />
 
               <Button

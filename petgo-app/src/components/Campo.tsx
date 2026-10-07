@@ -11,6 +11,8 @@ import { borde, intencion, superficie, texto, verde } from '../theme/colors';
 import { espacio, radio } from '../theme/layout';
 import { curvaCSS, duracion } from '../theme/motion';
 import { tipografia } from '../theme/typography';
+import Icono from './Icono';
+import PressableScale from './PressableScale';
 import Texto from './Texto';
 
 const AnimatedView = Animated.createAnimatedComponent(View);
@@ -24,6 +26,15 @@ export type CampoProps = Omit<TextInputProps, 'style'> & {
   ayuda?: string;
   /** `textarea` de N filas. */
   filas?: number;
+  /**
+   * Campo de contraseña con ojo para mostrarla y ocultarla.
+   *
+   * Vive aquí y no en cada pantalla porque son tres —registro, login y cambio
+   * de contraseña— y un ojo en una sola se lee como que en las otras no se
+   * puede. Implica `secureTextEntry`, así que quien lo use no tiene que
+   * acordarse de ponerlo.
+   */
+  secreto?: boolean;
   style?: StyleProp<ViewStyle>;
 };
 
@@ -41,12 +52,14 @@ export function Campo({
   error,
   ayuda,
   filas,
+  secreto = false,
   style,
   onFocus,
   onBlur,
   ...resto
 }: CampoProps) {
   const [enfocado, setEnfocado] = useState(false);
+  const [visible, setVisible] = useState(false);
 
   const colorBorde = error
     ? intencion.destructivoTexto
@@ -81,8 +94,10 @@ export function Campo({
           },
         ]}
       >
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         <TextInput
           {...resto}
+          secureTextEntry={secreto ? !visible : resto.secureTextEntry}
           multiline={filas ? true : resto.multiline}
           numberOfLines={filas}
           onFocus={(evento) => {
@@ -106,9 +121,32 @@ export function Campo({
               textAlignVertical: filas ? 'top' : 'center',
               minHeight: filas ? 22 * filas + 30 : undefined,
               lineHeight: filas ? 22 : undefined,
+              flex: 1,
             },
           ]}
         />
+
+        {secreto ? (
+          <PressableScale
+            onPress={() => setVisible((v) => !v)}
+            fuerza="fuerte"
+            hitSlop={10}
+            accessibilityRole="button"
+            accessibilityLabel={visible ? 'Ocultar la contraseña' : 'Mostrar la contraseña'}
+            style={{ paddingHorizontal: espacio['3xl'], paddingVertical: 15 }}
+          >
+            {/* `atenuado` y no `inactivo`: el gris más claro se queda en
+                2,97 contra el blanco del campo, por debajo del 3:1 que pide
+                la WCAG para un control. Éste da 5,15 y sigue sin competir
+                con el texto que se escribe al lado. */}
+            <Icono
+              nombre={visible ? 'visibility_off' : 'visibility'}
+              tamano={20}
+              color={texto.atenuado}
+            />
+          </PressableScale>
+        ) : null}
+        </View>
       </AnimatedView>
 
       {error ? (
