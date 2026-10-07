@@ -420,17 +420,18 @@ export default function DetalleSolicitud() {
                 {esDueno ? 'Cuidador asignado' : 'Quién publica el paseo'}
               </Texto>
 
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: espacio.xxl }}>
-                {/* La misma ficha que en el chat: tocar la foto dice quién es.
-                    Si sólo estuviera en el chat, el cuidador tendría que
-                    ofrecerse para poder mirar a quién se está ofreciendo. */}
-                <PressableScale
-                  onPress={() => setVerPerfil(true)}
-                  fuerza="suave"
-                  accessibilityRole="button"
-                  accessibilityLabel={`Ver el perfil de ${contraparte.nombre}`}
-                  style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: espacio.xxl }}
-                >
+              {/* La tarjeta entera abre la ficha. El botón de chat que había
+                  aquí sobraba: "Contactar" está unos centímetros más arriba y
+                  lleva al mismo hilo. Dejarlo repartía la tarjeta en dos
+                  destinos y hacía dudar de cuál era cuál. */}
+              <PressableScale
+                onPress={() => setVerPerfil(true)}
+                fuerza="suave"
+                accessibilityRole="button"
+                accessibilityLabel={`Ver más detalles de ${contraparte.nombre}`}
+                style={{ gap: espacio.xl }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: espacio.xxl }}>
                   <Avatar nombre={contraparte.nombre} fotoUrl={contraparte.fotoUrl} tamano={52} />
                   <View style={{ flex: 1 }}>
                     <Texto variante="nombreS" color={texto.principal} numberOfLines={1}>
@@ -440,26 +441,17 @@ export default function DetalleSolicitud() {
                       {contraparte.metaEtiqueta}
                     </Texto>
                   </View>
-                </PressableScale>
-                {/* `hiloId` es el del cuidador asignado y `miInteresId` el
-                    propio: antes de que el dueño elija, un cuidador que se
-                    ofreció ya tiene su hilo aunque la solicitud no lo tenga. */}
-                {solicitud.hiloId ?? solicitud.miInteresId ? (
-                  <BotonIcono
-                    icono="chat"
-                    lado={44}
-                    tamanoIcono={21}
-                    radioBoton={radio.lg}
-                    fondo={superficie.pildora}
-                    colorBorde={null}
-                    color={verde.heroe}
-                    onPress={() =>
-                      router.push(`/chat/${solicitud.hiloId ?? solicitud.miInteresId!}`)
-                    }
-                    accessibilityLabel={`Chatear con ${contraparte.primerNombre}`}
-                  />
-                ) : null}
-              </View>
+                  <Icono nombre="chevron_right" tamano={20} color={texto.inactivo} />
+                </View>
+
+                {/* Que una tarjeta se pueda tocar no se ve: el chevron lo
+                    insinúa y esta línea lo dice. */}
+                <Texto variante="caption" color={texto.terciario}>
+                  {esDueno
+                    ? 'Presiona para ver más detalles del cuidador'
+                    : 'Presiona para ver más detalles del dueño'}
+                </Texto>
+              </PressableScale>
             </Card>
           ) : null}
 
