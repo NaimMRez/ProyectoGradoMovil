@@ -232,7 +232,6 @@ export default function MapaCompleto() {
       <SheetFiltros
         abierto={sheetFiltros}
         filtros={filtros}
-        cuantas={cuantas}
         onCerrar={() => setSheetFiltros(false)}
         onAplicar={(nuevos) => {
           setFiltros(nuevos);

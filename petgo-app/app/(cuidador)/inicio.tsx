@@ -302,7 +302,6 @@ export default function InicioCuidador() {
       <SheetFiltros
         abierto={sheetAbierto}
         filtros={filtros}
-        cuantas={cuantas}
         onCerrar={() => setSheetAbierto(false)}
         onAplicar={aplicarFiltros}
       />

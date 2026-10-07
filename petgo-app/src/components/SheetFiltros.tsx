@@ -26,21 +26,19 @@ const GRUPOS: { clave: keyof Filtros; etiqueta: string; opciones: readonly strin
  * traerse todas las solicitudes del Cercado para descartar la mayoría, que es
  * exactamente lo que el índice GiST está ahí para evitar.
  *
- * El borrador es local: sólo al pulsar "Ver N solicitudes" se aplican. Cambiar
- * un chip y ver la lista recalcularse debajo del sheet sería una consulta
- * geoespacial por toque.
+ * El borrador es local: sólo al pulsar "Aplicar" se mandan. Cambiar un chip y
+ * ver la lista recalcularse debajo del sheet sería una consulta geoespacial
+ * por toque.
  */
 export function SheetFiltros({
   abierto,
   filtros,
-  cuantas,
   onCerrar,
   onAplicar,
 }: {
   abierto: boolean;
   filtros: Filtros;
   /** Cuántas solicitudes hay ahora mismo, para el texto del botón. */
-  cuantas: number;
   onCerrar: () => void;
   onAplicar: (filtros: Filtros) => void;
 }) {
@@ -91,8 +89,13 @@ export function SheetFiltros({
         ))}
       </View>
 
+      {/* "Aplicar" y no "Ver N solicitudes". Ese número era el de los filtros
+          **ya aplicados**, no el del borrador que se está editando —el
+          borrador es local a propósito, para no lanzar una consulta
+          geoespacial por cada toque—, así que el botón prometía una cifra y al
+          pulsarlo daba otra. El recuento de verdad llega en el toast. */}
       <Button
-        titulo={`Ver ${cuantas === 1 ? '1 solicitud' : `${cuantas} solicitudes`}`}
+        titulo="Aplicar"
         completo
         haptico="ligero"
         onPress={() => onAplicar(borrador)}
