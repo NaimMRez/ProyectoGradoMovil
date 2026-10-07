@@ -11,7 +11,6 @@ import Icono from '../../../src/components/Icono';
 import Mapa, { PinUbicacion, regionCercana } from '../../../src/components/Mapa';
 import PhotoPlaceholder, { Avatar } from '../../../src/components/PhotoPlaceholder';
 import PressableScale from '../../../src/components/PressableScale';
-import SheetContacto from '../../../src/components/SheetContacto';
 import SheetPerfilUsuario from '../../../src/components/SheetPerfilUsuario';
 import { Skeleton } from '../../../src/components/Skeleton';
 import StatusBadge from '../../../src/components/StatusBadge';
@@ -75,7 +74,6 @@ export default function DetalleSolicitud() {
   const usuario = useUsuario();
   const insets = useSafeAreaInsets();
 
-  const [sheetContacto, setSheetContacto] = useState(false);
   const [verPerfil, setVerPerfil] = useState(false);
   const [presentacion, setPresentacion] = useState(MENSAJE_INTERES);
 
@@ -334,7 +332,9 @@ export default function DetalleSolicitud() {
                 variante="secundario"
                 icono="chat_bubble"
                 completo
-                onPress={() => setSheetContacto(true)}
+                onPress={() =>
+                  router.push(`/chat/${solicitud.hiloId ?? solicitud.miInteresId!}`)
+                }
                 style={{ flex: 1 }}
               />
             ) : null}
@@ -494,15 +494,6 @@ export default function DetalleSolicitud() {
         onCerrar={() => setVerPerfil(false)}
       />
 
-      <SheetContacto
-        abierto={sheetContacto}
-        contraparte={contraparte}
-        onCerrar={() => setSheetContacto(false)}
-        onChat={() => {
-          setSheetContacto(false);
-          if (solicitud.hiloId) router.push(`/chat/${solicitud.hiloId}`);
-        }}
-      />
     </View>
   );
 }

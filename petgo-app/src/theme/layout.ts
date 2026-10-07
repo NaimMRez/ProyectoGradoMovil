@@ -133,8 +133,6 @@ export const profundidad = {
   marcador: sombra(3, 8, 0.3, 6, '#000000'),
   /** Botón principal: la sombra es verde, no gris. */
   botonPrimario: sombra(8, 16, 0.3, 6, '#2f8168'),
-  /** Botón de WhatsApp en el sheet de contacto. */
-  botonWhatsapp: sombra(8, 16, 0.3, 6, '#2f7f38'),
   /** CTA de publicación y héroe del detalle. */
   heroe: sombra(12, 26, 0.26, 8, '#1b4336'),
   /** Logo del splash sobre el degradado oscuro. */

@@ -1,4 +1,4 @@
-import { Linking, View } from 'react-native';
+import { View } from 'react-native';
 
 import Button from './Button';
 import Icono, { type NombreIcono } from './Icono';
@@ -8,12 +8,6 @@ import Texto from './Texto';
 import type { Usuario } from '../api/tipos';
 import { borde, superficie, texto, verde } from '../theme/colors';
 import { espacio, radio } from '../theme/layout';
-
-/** El teléfono tal como lo quiere `wa.me`: sólo dígitos, con prefijo de país. */
-function paraWhatsApp(telefono: string): string {
-  const digitos = telefono.replace(/\D/g, '');
-  return digitos.startsWith('591') ? digitos : `591${digitos}`;
-}
 
 function Fila({
   icono,
@@ -55,6 +49,11 @@ function Fila({
  * PetGo, así que el nombre, el rol, la zona y —en un cuidador— los paseos
  * completados son todo el criterio que existe para hacerse una idea.
  *
+ * **El número se enseña, pero no se ofrece ninguna salida de la app.** Quien
+ * quiera seguir por WhatsApp puede copiarlo, y ésa es su decisión; poner un
+ * botón para ello sería la app empujando a la gente fuera de su propio chat,
+ * que es donde la conversación queda registrada y donde se cierra el trato.
+ *
  * **El teléfono sólo aparece cuando hay trato cerrado.** Antes de que el dueño
  * acepte a alguien, cualquier cuidador puede abrir un hilo con sólo ofrecerse;
  * si el número se viera ahí, bastaría con ofrecerse a todo para recolectar
@@ -70,7 +69,7 @@ export function SheetPerfilUsuario({
 }: {
   abierto: boolean;
   usuario: Usuario | null;
-  /** Muestra el teléfono y el botón de WhatsApp. Sólo con servicio aceptado. */
+  /** Muestra el teléfono. Sólo con servicio aceptado. */
   conTelefono?: boolean;
   onCerrar: () => void;
 }) {
@@ -120,18 +119,7 @@ export function SheetPerfilUsuario({
       </View>
 
       <View style={{ gap: espacio.lg, marginTop: espacio['4xl'] }}>
-        {conTelefono ? (
-          <Button
-            titulo="Contactar por WhatsApp"
-            variante="whatsapp"
-            icono="chat"
-            completo
-            haptico="ligero"
-            onPress={() =>
-              void Linking.openURL(`https://wa.me/${paraWhatsApp(usuario.telefono)}`)
-            }
-          />
-        ) : (
+        {conTelefono ? null : (
           <Texto
             variante="caption"
             color={texto.terciario}

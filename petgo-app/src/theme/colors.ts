@@ -187,8 +187,6 @@ export const portada = {
 
 /** Colores de intención. */
 export const intencion = {
-  /** Único uso del verde de WhatsApp en toda la app: el sheet de contacto. */
-  whatsapp: '#2f7f38',
   destructivo: '#a45953',
   destructivoTexto: '#a34945',
   destructivoBorde: '#eecfc9',

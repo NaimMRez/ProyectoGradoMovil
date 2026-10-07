@@ -205,7 +205,6 @@ ok('el degradado se aprecia', val('verde', 'publicarInicio'), val('verde', 'publ
 console.log('── BLANCO SOBRE LOS VERDES PROFUNDOS ──');
 for (const k of ['heroe', 'profundo', 'splashInicio', 'splashFin'])
   ok(`blanco sobre verde.${k}`, '#ffffff', val('verde', k), TEXTO_MIN);
-ok('blanco sobre intencion.whatsapp', '#ffffff', val('intencion', 'whatsapp'), TEXTO_MIN);
 ok('texto.sobreHeroe sobre verde.heroe', val('texto', 'sobreHeroe'), val('verde', 'heroe'), TEXTO_MIN);
 
 console.log('── BARRA DE TABS OSCURA ──');

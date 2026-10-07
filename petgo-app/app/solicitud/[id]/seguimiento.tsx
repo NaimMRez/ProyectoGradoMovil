@@ -10,7 +10,6 @@ import Icono from '../../../src/components/Icono';
 import Pantalla, { CabeceraDetalle } from '../../../src/components/Pantalla';
 import PhotoPlaceholder from '../../../src/components/PhotoPlaceholder';
 import PressableScale from '../../../src/components/PressableScale';
-import SheetContacto from '../../../src/components/SheetContacto';
 import { Skeleton } from '../../../src/components/Skeleton';
 import StatusBadge from '../../../src/components/StatusBadge';
 import Texto from '../../../src/components/Texto';
@@ -116,7 +115,6 @@ export default function Seguimiento() {
   const usuario = useUsuario();
   const insets = useSafeAreaInsets();
 
-  const [sheetContacto, setSheetContacto] = useState(false);
 
   const consulta = useSolicitud(id);
   const avanzar = useAvanzarEstado();
@@ -262,7 +260,7 @@ export default function Seguimiento() {
             <Button
               titulo="Contactar"
               icono="chat_bubble"
-              onPress={() => setSheetContacto(true)}
+              onPress={() => solicitud.hiloId && router.push(`/chat/${solicitud.hiloId}`)}
               style={{ flex: 1 }}
             />
             {cuidadorAvanza ? (
@@ -316,15 +314,6 @@ export default function Seguimiento() {
         ) : null}
       </Pantalla>
 
-      <SheetContacto
-        abierto={sheetContacto}
-        contraparte={contraparte}
-        onCerrar={() => setSheetContacto(false)}
-        onChat={() => {
-          setSheetContacto(false);
-          if (solicitud.hiloId) router.push(`/chat/${solicitud.hiloId}`);
-        }}
-      />
     </View>
   );
 }

@@ -15,9 +15,7 @@ export type VarianteBoton =
   /** Cancelar servicio, cerrar sesión. */
   | 'destructivo'
   /** Sólo texto. Para "Saltar", "Limpiar", "Cerrar". */
-  | 'fantasma'
-  /** El único uso del verde de WhatsApp en toda la app. */
-  | 'whatsapp';
+  | 'fantasma';
 
 export type TamanoBoton = 'grande' | 'medio' | 'pequeno';
 
@@ -79,11 +77,6 @@ const PIEL: Record<VarianteBoton, Piel> = {
     fondo: 'transparent',
     texto: verde.enlace,
     fuerza: 'fuerte',
-  },
-  whatsapp: {
-    fondo: intencion.whatsapp,
-    texto: texto.sobrePrimario,
-    sombra: profundidad.botonWhatsapp,
   },
 };
 

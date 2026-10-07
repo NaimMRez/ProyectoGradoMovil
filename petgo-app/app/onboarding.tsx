@@ -45,7 +45,7 @@ const TARJETAS: Tarjeta[] = [
     icono: 'handshake',
     titulo: 'Conecta con cuidadores',
     cuerpo:
-      'Coordina por WhatsApp o chat y sigue el estado del servicio hasta que termine el paseo.',
+      'Coordina por el chat de PetGo y sigue el estado del servicio hasta que termine el paseo.',
     satelites: ['forum', 'how_to_reg', 'flag'],
   },
 ];
