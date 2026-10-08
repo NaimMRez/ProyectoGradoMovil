@@ -126,6 +126,15 @@ ok('el marcador activo se separa del resto', LIMA, MENTA, SUP_MIN);
 // una base de mapa muy clara.
 ok('el aro del punto de recogida', TARJETA, LIMA, SUP_MIN);
 
+console.log('── BANDA DE FECHA DEL HÉROE ──');
+// Va sobre el mismo tinte que las cajas de estadística: blanco al 14 % encima
+// del degradado del héroe. El 14 % es el alfa de `chrome.sobreHeroe`, que no se
+// puede leer con `val` porque es un `rgba`. Se mide contra el extremo claro del
+// degradado, que es el peor caso para una tinta clara.
+const TINTE_HEROE = mezclar('#ffffff', val('verde', 'heroe'), 0.14);
+ok('la fecha sobre el tinte', val('texto', 'sobrePrimario'), TINTE_HEROE, TEXTO_MIN);
+ok('el icono del calendario', val('texto', 'sobreHeroe'), TINTE_HEROE, 3);
+
 console.log('── BADGE DE SOLICITUD VENCIDA ──');
 // Arena y tinta parda: terminó sin ocurrir. Tiene que distinguirse de los
 // otros dos finales, que son el rojo de cancelada y el gris de finalizada.

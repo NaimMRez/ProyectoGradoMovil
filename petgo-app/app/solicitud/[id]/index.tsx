@@ -212,6 +212,34 @@ export default function DetalleSolicitud() {
               />
             )}
           </View>
+
+          {/* La fecha, a lo ancho y más grande que las cajas.
+              Antes era un dato pequeño al final de la tarjeta de ubicación,
+              después de la dirección, el mapa y un divisor — lo último de la
+              pantalla. Para un cuidador que decide si se ofrece es lo primero
+              que filtra: si no puede a esa hora, lo demás da igual.
+
+              Va a lo ancho en vez de ocupar una cuarta caja porque las tres
+              que hay son decisivas —el pago es el motivo, la duración el
+              compromiso, la distancia si llega— y porque un tercio de ancho
+              obliga a abreviar. Sin etiqueta: el calendario ya dice qué es. */}
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: espacio.xl,
+              backgroundColor: chrome.sobreHeroe,
+              borderRadius: radio.xl,
+              paddingVertical: espacio.xxl,
+              paddingHorizontal: espacio['3xl'],
+              marginTop: espacio.lg,
+            }}
+          >
+            <Icono nombre="event" tamano={22} color={texto.sobreHeroe} />
+            <Texto variante="tituloS" color={texto.sobrePrimario} numberOfLines={1}>
+              {solicitud.fechaEtiqueta}
+            </Texto>
+          </View>
         </LinearGradient>
 
         <View style={{ padding: espacio['4xl'], gap: espacio.xxl }}>
@@ -396,7 +424,6 @@ export default function DetalleSolicitud() {
             <Divisor style={{ marginTop: espacio['3xl'] }} />
 
             <View style={{ flexDirection: 'row', gap: espacio['4xl'], marginTop: espacio['3xl'] }}>
-              <Dato etiqueta="Fecha" valor={solicitud.fechaEtiqueta} />
               <Dato etiqueta="Mascotas" valor={solicitud.mascotasConteoEtiqueta} />
             </View>
           </Card>
