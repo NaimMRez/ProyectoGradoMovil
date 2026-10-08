@@ -38,6 +38,7 @@ export const SECUENCIA = [
 export const TERMINALES = [
   EstadoServicio.finalizada,
   EstadoServicio.cancelada,
+  EstadoServicio.vencida,
 ] as const;
 
 /** Lo mínimo que hace falta saber de una solicitud para decidir. */

@@ -227,7 +227,8 @@ export type EstadoServicio =
   | 'programada'
   | 'proceso'
   | 'finalizada'
-  | 'cancelada';
+  | 'cancelada'
+  | 'vencida';
 
 export const estado: Record<EstadoServicio, { fondo: string; texto: string }> = {
   publicada: { fondo: '#d6f0ff', texto: '#16558c' },
@@ -236,6 +237,10 @@ export const estado: Record<EstadoServicio, { fondo: string; texto: string }> = 
   proceso: { fondo: '#ffeac2', texto: '#8c4a00' },
   finalizada: { fondo: '#eaeeeb', texto: '#535a55' },
   cancelada: { fondo: '#ffe2de', texto: '#a03f3c' },
+  // Arena y tinta parda: terminó sin ocurrir. No es el rojo de cancelada —que
+  // es una decisión— ni el gris de finalizada —que salió bien—; es el estado
+  // de algo que se quedó esperando.
+  vencida: { fondo: '#f0e9dc', texto: '#5f4d2c' },
 };
 
 /** Tipos de notificación: cuadro de icono de 38×38 en la bandeja. */

@@ -314,6 +314,19 @@ prueba('montos y distancias con la convención boliviana', () => {
   assert.equal(distanciaLarga(600), 'a 600 m del punto de recogida');
 });
 
+prueba('vencida es terminal, como finalizada y cancelada', () => {
+  // Que sea terminal es lo que impide que un cuidador se ofrezca a algo cuya
+  // hora ya pasó, y lo que cierra sus hilos de chat.
+  assert.ok(esTerminal(EstadoServicio.vencida));
+  assert.ok(esTerminal(EstadoServicio.cancelada));
+  assert.ok(esTerminal(EstadoServicio.finalizada));
+  assert.ok(!esTerminal(EstadoServicio.publicada));
+
+  // Y no está en la secuencia: no se llega a ella avanzando, la pone el
+  // barrido del servidor.
+  assert.ok(!(SECUENCIA as readonly EstadoServicio[]).includes(EstadoServicio.vencida));
+});
+
 prueba('un correo con ñ o tilde se rechaza diciendo por qué', () => {
   const probar = (correo: string) =>
     registroSchema.safeParse({

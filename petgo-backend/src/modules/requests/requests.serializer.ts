@@ -33,6 +33,7 @@ export const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
   proceso: 'En proceso',
   finalizada: 'Finalizada',
   cancelada: 'Cancelada',
+  vencida: 'Vencida',
 };
 
 // ── Timeline ────────────────────────────────────────────────────────────────

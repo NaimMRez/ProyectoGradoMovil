@@ -110,7 +110,14 @@ export type FiltrosCercanas = z.infer<typeof filtrosCercanasSchema>;
 
 // ── Lista de "Mis solicitudes" / "Mis servicios" ────────────────────────────
 
-const CHIP_ESTADO = ['Todas', 'Publicada', 'Aceptada', 'En proceso', 'Finalizada'] as const;
+const CHIP_ESTADO = [
+  'Todas',
+  'Publicada',
+  'Aceptada',
+  'En proceso',
+  'Finalizada',
+  'Vencida',
+] as const;
 
 const ESTADO_DE_CHIP: Record<(typeof CHIP_ESTADO)[number], EstadoServicio | null> = {
   Todas: null,
@@ -118,6 +125,7 @@ const ESTADO_DE_CHIP: Record<(typeof CHIP_ESTADO)[number], EstadoServicio | null
   Aceptada: EstadoServicio.aceptada,
   'En proceso': EstadoServicio.proceso,
   Finalizada: EstadoServicio.finalizada,
+  Vencida: EstadoServicio.vencida,
 };
 
 export const listaSolicitudesSchema = z

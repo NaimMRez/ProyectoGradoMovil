@@ -22,6 +22,21 @@ const val = (bloque, clave) => {
   throw new Error(`no encuentro ${bloque}.${clave}`);
 };
 
+/**
+ * Un color de un mapa anidado, como `estado` o `notificacion`.
+ *
+ * `val` sólo sabe leer bloques planos que acaban en `} as const`. Éstos son
+ * `Record<...>` con un objeto por clave, así que hace falta entrar dos veces.
+ */
+const valAnidado = (bloque, clave, campo) => {
+  const cuerpo = src.split(`export const ${bloque}`)[1].split('\n};')[0];
+  const entrada = cuerpo.split(new RegExp(`\\b${clave}:\\s*\\{`))[1];
+  if (!entrada) throw new Error(`no encuentro ${bloque}.${clave}`);
+  const m = entrada.split('}')[0].match(new RegExp(`\\b${campo}:\\s*'(#[0-9a-f]{6})'`, 'i'));
+  if (!m) throw new Error(`no encuentro ${bloque}.${clave}.${campo}`);
+  return m[1];
+};
+
 const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
 const L = (h) => { const n = parseInt(h.slice(1), 16); return 0.2126 * lin(n >> 16 & 255) + 0.7152 * lin(n >> 8 & 255) + 0.0722 * lin(n & 255); };
 const R = (a, b) => { const [x, y] = [L(a), L(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
@@ -110,6 +125,12 @@ ok('el marcador activo se separa del resto', LIMA, MENTA, SUP_MIN);
 // El punto de recogida es lima con aro blanco; el aro es lo que lo despega de
 // una base de mapa muy clara.
 ok('el aro del punto de recogida', TARJETA, LIMA, SUP_MIN);
+
+console.log('── BADGE DE SOLICITUD VENCIDA ──');
+// Arena y tinta parda: terminó sin ocurrir. Tiene que distinguirse de los
+// otros dos finales, que son el rojo de cancelada y el gris de finalizada.
+ok('tinta sobre su fondo', valAnidado('estado', 'vencida', 'texto'), valAnidado('estado', 'vencida', 'fondo'), TEXTO_MIN);
+ok('el badge se separa de la tarjeta', valAnidado('estado', 'vencida', 'fondo'), TARJETA, SUP_MIN);
 
 console.log('── OJO DE LAS CONTRASEÑAS ──');
 // Va dentro del campo, sobre su propio relleno. Es un control, no texto: el

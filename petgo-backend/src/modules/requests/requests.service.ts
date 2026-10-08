@@ -180,6 +180,7 @@ const ETIQUETA_MINUSCULA: Record<EstadoServicio, string> = {
   proceso: 'en proceso',
   finalizada: 'finalizada',
   cancelada: 'cancelada',
+  vencida: 'vencida',
 };
 
 /**

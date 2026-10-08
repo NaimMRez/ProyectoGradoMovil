@@ -27,6 +27,11 @@ enum Rol {
 
 /// Secuencia: publicada → aceptada → programada → proceso → finalizada.
 /// `cancelada` es terminal y alcanzable desde cualquier punto.
+///
+/// `vencida` es terminal y **no la provoca nadie**: la pone el barrido del
+/// servidor cuando llega la hora del paseo y la solicitud sigue publicada. Es
+/// un estado propio y no `cancelada` porque las dos cosas no son la misma: una
+/// la decidió el dueño y la otra es que no apareció nadie.
 enum EstadoServicio {
   publicada
   aceptada
@@ -34,6 +39,7 @@ enum EstadoServicio {
   proceso
   finalizada
   cancelada
+  vencida
 }
 
 enum Sexo {

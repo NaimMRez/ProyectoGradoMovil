@@ -11,6 +11,8 @@ import type { EstadoServicio, Rol, Solicitud } from './tipos';
  *
  * 1. `publicada → aceptada → programada → proceso → finalizada`.
  *    `cancelada` es terminal y alcanzable desde cualquier punto.
+ *    `vencida` también, y no la provoca nadie: la pone el barrido del servidor
+ *    cuando llega la hora del paseo y la solicitud sigue publicada.
  * 2. El **cuidador** avanza hasta `proceso`. Desde ahí marca el fin del paseo,
  *    lo que **no** finaliza el servicio: activa `awaitingConfirmation` y deja
  *    el estado en `proceso`.
@@ -30,7 +32,11 @@ export const SECUENCIA: readonly EstadoServicio[] = [
   'finalizada',
 ];
 
-export const ESTADOS_TERMINALES: readonly EstadoServicio[] = ['finalizada', 'cancelada'];
+export const ESTADOS_TERMINALES: readonly EstadoServicio[] = [
+  'finalizada',
+  'cancelada',
+  'vencida',
+];
 
 export function esTerminal(estado: EstadoServicio): boolean {
   return ESTADOS_TERMINALES.includes(estado);

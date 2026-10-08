@@ -3,6 +3,7 @@ import { config } from './config.js';
 import { crearApp } from './app.js';
 import { desconectarPrisma, prisma } from './lib/prisma.js';
 import { cerrarSocket, montarSocket } from './realtime/socket.js';
+import { detenerVencimientos, iniciarVencimientos } from './trabajos/vencimientos.js';
 
 const servidor = createServer(crearApp());
 montarSocket(servidor);
@@ -67,6 +68,11 @@ async function arrancar() {
     console.log(`\n  PetGo API · http://localhost:${config.PORT}`);
     console.log(`  Entorno: ${config.NODE_ENV}\n`);
   });
+
+  // Vive tanto como el servidor. El primer barrido va de inmediato: si el
+  // proceso estuvo caído durante la hora de varias solicitudes, lo correcto es
+  // ponerse al día al arrancar y no un minuto después.
+  iniciarVencimientos();
 }
 
 /**
@@ -80,6 +86,7 @@ async function apagar(senal: string) {
   console.log(`\n${senal} recibido, cerrando…`);
 
   servidor.close();
+  detenerVencimientos();
   cerrarSocket();
   await desconectarPrisma();
 

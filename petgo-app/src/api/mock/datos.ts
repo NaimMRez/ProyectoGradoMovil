@@ -430,6 +430,7 @@ const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
   proceso: 'En proceso',
   finalizada: 'Finalizada',
   cancelada: 'Cancelada',
+  vencida: 'Vencida',
 };
 
 /** Secuencia de estados. `cancelada` es terminal y sale de esta línea. */

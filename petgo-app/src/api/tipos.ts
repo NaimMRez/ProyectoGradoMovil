@@ -291,6 +291,7 @@ export const FILTROS_ESTADO = [
   'Aceptada',
   'En proceso',
   'Finalizada',
+  'Vencida',
 ] as const;
 
 /** Respuesta de cualquier mutación que además deba mostrar un aviso. */

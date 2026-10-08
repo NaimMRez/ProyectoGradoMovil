@@ -321,6 +321,7 @@ const ESTADO_DE_CHIP: Record<string, EstadoServicio | null> = {
   Aceptada: 'aceptada',
   'En proceso': 'proceso',
   Finalizada: 'finalizada',
+  Vencida: 'vencida',
 };
 
 /**
