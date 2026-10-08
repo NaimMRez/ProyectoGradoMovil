@@ -53,6 +53,7 @@ import {
   hora,
   horaODia,
   inicioDelDia,
+  faltaPara,
 } from '../src/lib/fechas.js';
 
 let ok = 0;
@@ -312,6 +313,22 @@ prueba('montos y distancias con la convención boliviana', () => {
   assert.equal(distancia(600), '600 m');
   assert.equal(distancia(1200), '1,2 km');
   assert.equal(distanciaLarga(600), 'a 600 m del punto de recogida');
+});
+
+prueba('cuánto falta se dice en palabras, y calla cuando no aporta', () => {
+  const ahora = new Date('2026-10-08T12:00:00.000Z');
+  const dentroDe = (min: number) => new Date(ahora.getTime() + min * 60_000);
+
+  assert.equal(faltaPara(dentroDe(40), ahora), 'Empieza en 40 min');
+  assert.equal(faltaPara(dentroDe(59), ahora), 'Empieza en 59 min');
+  assert.equal(faltaPara(dentroDe(60), ahora), 'Empieza en 1 h');
+  assert.equal(faltaPara(dentroDe(23 * 60), ahora), 'Empieza en 23 h');
+  assert.equal(faltaPara(dentroDe(0), ahora), 'Empieza ahora');
+
+  // A más de un día la fecha lo dice mejor que un "en 53 h", y en el pasado no
+  // hay nada que anunciar: el barrido ya se encarga de eso.
+  assert.equal(faltaPara(dentroDe(24 * 60), ahora), null);
+  assert.equal(faltaPara(dentroDe(-5), ahora), null);
 });
 
 prueba('vencida es terminal, como finalizada y cancelada', () => {

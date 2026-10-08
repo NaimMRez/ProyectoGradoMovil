@@ -134,6 +134,13 @@ console.log('── BANDA DE FECHA DEL HÉROE ──');
 const TINTE_HEROE = mezclar('#ffffff', val('verde', 'heroe'), 0.14);
 ok('la fecha sobre el tinte', val('texto', 'sobrePrimario'), TINTE_HEROE, TEXTO_MIN);
 ok('el icono del calendario', val('texto', 'sobreHeroe'), TINTE_HEROE, 3);
+// La línea de urgencia comparte color con el icono, pero es texto y su mínimo
+// es el de texto, no el de un control.
+ok('la línea de urgencia', val('texto', 'sobrePrimario'), TINTE_HEROE, TEXTO_MIN);
+// Las etiquetas de las cajas van sobre ese mismo tinte y son texto pequeño.
+// Antes se medían contra el degradado, que no es el fondo que tienen debajo.
+ok('las etiquetas de las cajas', val('texto', 'sobrePrimario'), TINTE_HEROE, TEXTO_MIN);
+ok('el valor de las cajas', val('texto', 'sobrePrimario'), TINTE_HEROE, TEXTO_MIN);
 
 console.log('── BADGE DE SOLICITUD VENCIDA ──');
 // Arena y tinta parda: terminó sin ocurrir. Tiene que distinguirse de los

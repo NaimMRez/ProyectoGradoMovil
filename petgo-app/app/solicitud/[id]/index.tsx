@@ -37,7 +37,12 @@ function EstadisticaHeroe({ etiqueta, valor }: { etiqueta: string; valor: string
         gap: espacio.xs,
       }}
     >
-      <Texto variante="etiquetaStat" color={texto.sobreHeroe}>
+      {/* Blanca y no menta. El menta da 4,68 sobre el degradado, pero estas
+          etiquetas no van sobre el degradado: van sobre el recuadro tintado,
+          que es un tono medio, y ahí se queda en 3,33 — por debajo del 4,5 que
+          pide un texto pequeño. Bajar el tinte no alcanza: ni al 6 % llega.
+          El menta se queda para el texto que sí va directo sobre el fondo. */}
+      <Texto variante="etiquetaStat" color={texto.sobrePrimario}>
         {etiqueta}
       </Texto>
       <Texto variante="tituloTarjeta" color={texto.sobrePrimario} numberOfLines={1}>
@@ -236,9 +241,20 @@ export default function DetalleSolicitud() {
             }}
           >
             <Icono nombre="event" tamano={22} color={texto.sobreHeroe} />
-            <Texto variante="tituloS" color={texto.sobrePrimario} numberOfLines={1}>
-              {solicitud.fechaEtiqueta}
-            </Texto>
+            <View style={{ flex: 1 }}>
+              <Texto variante="tituloS" color={texto.sobrePrimario} numberOfLines={1}>
+                {solicitud.fechaEtiqueta}
+              </Texto>
+              {/* "Hoy · 17:00" no dice si eso es dentro de veinte minutos o
+                  dentro de ocho horas, y desde que una solicitud vence sola al
+                  llegar su hora, esa diferencia decide si merece la pena
+                  ofrecerse. El servidor sólo la manda cuando aporta. */}
+              {solicitud.urgenciaEtiqueta ? (
+                <Texto variante="meta" color={texto.sobrePrimario}>
+                  {solicitud.urgenciaEtiqueta}
+                </Texto>
+              ) : null}
+            </View>
           </View>
         </LinearGradient>
 

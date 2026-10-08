@@ -151,6 +151,8 @@ export type Solicitud = {
 
   /** "Hoy · 17:30". */
   fechaEtiqueta: string;
+  /** "Empieza en 40 min". Nulo a más de un día vista, o si ya pasó. */
+  urgenciaEtiqueta: string | null;
   /** "Hoy" — versión corta para tarjetas densas. */
   fechaCortaEtiqueta: string;
   /** "45 min" · "1 h" · "1 h 30 min" · "3 h". */

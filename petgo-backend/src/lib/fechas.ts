@@ -90,6 +90,30 @@ export function haceCuanto(fecha: Date, ahora = new Date()): string {
 }
 
 /**
+ * Cuánto falta, en palabras: "Empieza en 40 min" · "Empieza en 3 h".
+ *
+ * Es el espejo hacia el futuro de `haceCuanto`, y existe por lo mismo que
+ * aquélla: "Hoy · 17:00" no dice si eso es dentro de veinte minutos o dentro
+ * de ocho horas, y para un cuidador que decide si se ofrece esa diferencia es
+ * decisiva — más desde que una solicitud vence sola al llegar su hora.
+ *
+ * Devuelve `null` cuando no aporta: a más de un día vista, la fecha ya lo dice
+ * mejor que un "en 53 h", y en el pasado no hay nada que anunciar.
+ */
+export function faltaPara(fecha: Date, ahora = new Date()): string | null {
+  const minutos = Math.floor((fecha.getTime() - ahora.getTime()) / MS_POR_MINUTO);
+
+  if (minutos < 0) return null;
+  if (minutos < 1) return 'Empieza ahora';
+  if (minutos < 60) return `Empieza en ${minutos} min`;
+
+  const horas = Math.floor(minutos / 60);
+  if (horas < 24) return `Empieza en ${horas} h`;
+
+  return null;
+}
+
+/**
  * "17:35" si fue hoy, "Ayer" o "Mar 14" si no.
  *
  * Es la etiqueta de hora de la lista de conversaciones: dentro del mismo día

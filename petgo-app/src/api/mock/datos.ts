@@ -474,6 +474,21 @@ function construirHitos(cruda: SolicitudCruda): Hito[] {
   });
 }
 
+/**
+ * Cuánto falta, en palabras. Espejo de `faltaPara` del backend.
+ *
+ * Nulo a más de un día vista —la fecha lo dice mejor que un "en 53 h"— y en el
+ * pasado, donde no hay nada que anunciar.
+ */
+function faltaPara(fecha: Date, ahora = new Date()): string | null {
+  const minutos = Math.floor((fecha.getTime() - ahora.getTime()) / 60_000);
+  if (minutos < 0) return null;
+  if (minutos < 1) return 'Empieza ahora';
+  if (minutos < 60) return `Empieza en ${minutos} min`;
+  const horas = Math.floor(minutos / 60);
+  return horas < 24 ? `Empieza en ${horas} h` : null;
+}
+
 export function serializarSolicitud(
   cruda: SolicitudCruda,
   opciones: {
@@ -504,6 +519,7 @@ export function serializarSolicitud(
     codigo: cruda.codigo,
     estado: cruda.estado,
     estadoEtiqueta: ETIQUETA_ESTADO[cruda.estado],
+    urgenciaEtiqueta: faltaPara(cruda.fechaHora),
     yaMeOfreci: opciones.yaMeOfreci ?? false,
     miInteresId: opciones.miInteresId ?? null,
     hiloId: opciones.hiloId ?? null,

@@ -1,6 +1,6 @@
 import { EstadoServicio } from '../../generated/prisma/enums.js';
 import { serializarUsuario } from '../auth/auth.routes.js';
-import { diaRelativo, fechaHora, hora } from '../../lib/fechas.js';
+import { diaRelativo, faltaPara, fechaHora, hora } from '../../lib/fechas.js';
 import {
   bolivianos,
   codigoSolicitud,
@@ -203,6 +203,13 @@ export function serializarSolicitud(fila: SolicitudFila, opciones: OpcionesSolic
     codigo: codigoSolicitud(fila.codigo),
     estado: fila.estado,
     estadoEtiqueta: ETIQUETA_ESTADO[fila.estado],
+    /**
+     * Cuánto falta, o `null` si falta más de un día o ya pasó.
+     *
+     * Se calcula al serializar y no en la app porque es la misma decisión que
+     * el resto de etiquetas: el servidor redacta, el cliente pinta.
+     */
+    urgenciaEtiqueta: faltaPara(fila.fechaHora, ahora),
     yaMeOfreci: opciones.yaMeOfreci ?? false,
     miInteresId: opciones.miInteresId ?? null,
     hiloId: opciones.hiloId ?? null,
