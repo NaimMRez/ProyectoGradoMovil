@@ -24,6 +24,7 @@ import {
   cuidadorPuedeAvanzar,
   duenoPuedeConfirmar,
   etiquetaAccionCuidador,
+  hayQueMostrarEntrega,
   puedeCancelar,
 } from '../../../src/api/estados';
 import type { Hito } from '../../../src/api/tipos';
@@ -201,7 +202,7 @@ export default function Seguimiento() {
             código pendiente es lo único que se puede hacer en esta pantalla, y
             el historial es consulta. La misma tarjeta está en el chat — el
             componente es uno, así que las dos no se pueden desincronizar. */}
-        {solicitud.entrega ? (
+        {hayQueMostrarEntrega(solicitud.entrega, esDueno, solicitud.estado) ? (
           <Card
             nivel="flat"
             radioTarjeta={radio.tarjeta}
@@ -218,6 +219,7 @@ export default function Seguimiento() {
               entrega={solicitud.entrega}
               solicitudId={solicitud.id}
               esDueno={esDueno}
+              estado={solicitud.estado}
               contraparte={contraparte?.primerNombre ?? (esDueno ? 'tu cuidador' : 'el dueño')}
               mascotas={solicitud.mascotasEtiqueta}
             />

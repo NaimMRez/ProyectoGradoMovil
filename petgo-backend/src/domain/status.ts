@@ -54,9 +54,15 @@ export const TERMINALES = [
 /**
  * Los estados en los que el perro sigue con su dueño.
  *
- * El traspaso se puede hacer desde cualquiera de los dos: `enCamino` es
- * opcional, y un cuidador que aparece en la puerta sin haber avisado tiene que
- * poder empezar el paseo igual.
+ * El traspaso se acepta desde cualquiera de los dos, y eso **no** coincide con
+ * lo que ofrece la app: ahí la casilla del código no aparece hasta `enCamino`,
+ * para que el cuidador no la vea esperando dos días antes del paseo. La
+ * diferencia es deliberada y va en esta dirección a propósito — el servidor
+ * aguanta más de lo que la app propone. Si el toque de "voy en camino" no llegó
+ * (sin cobertura, por ejemplo), el cuidador no se queda tirado en la puerta.
+ *
+ * Lo que no puede pasar es lo contrario: que la app ofrezca algo que el
+ * servidor rechace.
  */
 export const ANTES_DEL_PASEO = [
   EstadoServicio.aceptada,

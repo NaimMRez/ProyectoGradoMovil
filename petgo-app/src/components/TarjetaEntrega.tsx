@@ -5,7 +5,8 @@ import Button from './Button';
 import Icono from './Icono';
 import Texto from './Texto';
 import { useConfirmarEntrega, useEntregarConCodigo } from '../api/hooks';
-import type { Entrega } from '../api/tipos';
+import { hayQueMostrarEntrega } from '../api/estados';
+import type { Entrega, EstadoServicio } from '../api/tipos';
 import { ambar, borde, superficie, texto, verde } from '../theme/colors';
 import { espacio, radio } from '../theme/layout';
 
@@ -17,6 +18,8 @@ type Props = {
   entrega: Entrega | null;
   solicitudId: string;
   esDueno: boolean;
+  /** Decide si al cuidador le toca ya la casilla. Ver `hayQueMostrarEntrega`. */
+  estado: EstadoServicio;
   /** Primer nombre de la otra parte, para hablarle de ella y no "del usuario". */
   contraparte: string;
   /** "Rocco y Luna". El código se entrega *con* el perro, y conviene nombrarlo. */
@@ -45,6 +48,7 @@ export default function TarjetaEntrega({
   entrega,
   solicitudId,
   esDueno,
+  estado,
   contraparte,
   mascotas,
 }: Props) {
@@ -52,10 +56,11 @@ export default function TarjetaEntrega({
   const confirmar = useConfirmarEntrega();
   const [tecleado, setTecleado] = useState('');
 
-  // Sin bloque no hay entrega pendiente: el servidor ya decidió que aquí no
-  // toca nada. No se deduce del estado, que en el hilo de un cuidador
-  // descartado diría que sí.
-  if (!entrega) return null;
+  // La misma puerta que usan las dos pantallas para decidir el marco. Se
+  // repite aquí porque el componente no puede fiarse de que lo hayan
+  // preguntado: si alguna vez se monta sin comprobarlo, calla en vez de
+  // pedirle un código a un cuidador al que todavía no le toca.
+  if (!entrega || !hayQueMostrarEntrega(entrega, esDueno, estado)) return null;
 
   // ── El código se agotó ────────────────────────────────────────────────────
   if (entrega.agotado) {
@@ -138,15 +143,21 @@ export default function TarjetaEntrega({
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: espacio.xl }}>
         <Icono nombre="handshake" tamano={20} color={verde.texto} />
         <View style={{ flex: 1 }}>
+          {/* Se nombra al dueño **y** a la mascota: el cuidador puede tener
+              varios paseos abiertos y se acuerda de qué perro va a buscar
+              antes que de cómo se llamaba quien lo publicó. */}
           <Texto variante="tituloDenso" color={texto.fuerte}>
             {`Pídele el código a ${contraparte}`}
           </Texto>
+          {/* Y se dice qué provoca teclearlo. Una casilla sin explicación deja
+              al cuidador sin saber si está confirmando algo o arrancando el
+              paseo — y el paseo arranca, con la hora que quede registrada. */}
           <Texto variante="meta" color={texto.secundario} style={{ lineHeight: 17 }}>
             {entrega.intentosFallidos > 0
-              ? `Son 4 dígitos de su teléfono. Fallaste ${entrega.intentosFallidos} ${
+              ? `Son los 4 dígitos de su teléfono. Fallaste ${entrega.intentosFallidos} ${
                   entrega.intentosFallidos === 1 ? 'vez' : 'veces'
                 }.`
-              : 'Son 4 dígitos que aparecen en su teléfono.'}
+              : `Al llegar por ${mascotas}, pídele los 4 dígitos que le aparecen en el teléfono. El paseo empieza en cuanto los introduzcas.`}
           </Texto>
         </View>
       </View>
@@ -211,7 +222,9 @@ export default function TarjetaEntrega({
  * cuando ya no hay nada que entregar.
  */
 export function BarraEntrega(props: Props) {
-  if (!props.entrega) return null;
+  // Antes de pintar la franja: una barra vacía encima del compositor se lee
+  // como un fallo de la pantalla.
+  if (!hayQueMostrarEntrega(props.entrega, props.esDueno, props.estado)) return null;
 
   return (
     <View

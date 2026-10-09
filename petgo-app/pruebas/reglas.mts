@@ -10,6 +10,7 @@ import {
   cuidadorPuedeAvanzar,
   duenoDictaCodigo,
   duenoPuedeConfirmar,
+  hayQueMostrarEntrega,
   esTerminal,
   etiquetaAccionCuidador,
   marcaFinDePaseo,
@@ -103,23 +104,50 @@ prueba('regla 3 · desde enCamino no hay botón: el paso siguiente es el código
 
 prueba('regla 3 · el código abre el paseo y el tope lo cierra', () => {
   const vivo = { codigo: '4821', intentosFallidos: 0, agotado: false, puedeConfirmarDueno: false };
-  assert.equal(cuidadorDebeEntregar(vivo), true);
+  assert.equal(cuidadorDebeEntregar(vivo, 'enCamino'), true);
   assert.equal(duenoDictaCodigo(vivo), true);
 
   // Al cuidador el servidor le manda el bloque sin código. Sigue teniendo que
   // teclearlo, pero no puede dictarlo: es lo que hace que probarlo signifique algo.
   const sinCodigo = { ...vivo, codigo: null };
-  assert.equal(cuidadorDebeEntregar(sinCodigo), true);
+  assert.equal(cuidadorDebeEntregar(sinCodigo, 'enCamino'), true);
   assert.equal(duenoDictaCodigo(sinCodigo), false);
 
   // Agotado, ya no se teclea ni se dicta: le toca al dueño.
   const agotado = { codigo: '4821', intentosFallidos: 5, agotado: true, puedeConfirmarDueno: true };
-  assert.equal(cuidadorDebeEntregar(agotado), false);
+  assert.equal(cuidadorDebeEntregar(agotado, 'enCamino'), false);
   assert.equal(duenoDictaCodigo(agotado), false);
 
   // Sin entrega pendiente no hay nada que hacer en ninguno de los dos lados.
-  assert.equal(cuidadorDebeEntregar(null), false);
+  assert.equal(cuidadorDebeEntregar(null, 'enCamino'), false);
   assert.equal(duenoDictaCodigo(null), false);
+});
+
+prueba('la casilla del código no sale hasta que el cuidador va en camino', () => {
+  const vivo = { codigo: null, intentosFallidos: 0, agotado: false, puedeConfirmarDueno: false };
+
+  // En `aceptada` el paseo puede ser para dentro de dos días: una casilla
+  // esperando desde entonces sugiere que hay algo que hacer cuando no lo hay.
+  assert.equal(cuidadorDebeEntregar(vivo, 'aceptada'), false);
+  assert.equal(cuidadorDebeEntregar(vivo, 'enCamino'), true);
+
+  // Al dueño sí le sale desde que acepta: tenerlo a mano antes de que el
+  // cuidador llegue es justamente de lo que sirve.
+  assert.equal(hayQueMostrarEntrega(vivo, true, 'aceptada'), true);
+  assert.equal(hayQueMostrarEntrega(vivo, false, 'aceptada'), false);
+  assert.equal(hayQueMostrarEntrega(vivo, false, 'enCamino'), true);
+
+  // Bloqueado les toca a los dos, en cualquiera de los dos estados: el cuidador
+  // tiene que saber que ya no sirve teclear y el dueño que ahora depende de él.
+  const agotado = { ...vivo, intentosFallidos: 5, agotado: true };
+  for (const estado of ['aceptada', 'enCamino'] as const) {
+    assert.equal(hayQueMostrarEntrega(agotado, true, estado), true);
+    assert.equal(hayQueMostrarEntrega(agotado, false, estado), true);
+  }
+
+  // Y una vez empezado el paseo, a nadie.
+  assert.equal(hayQueMostrarEntrega(null, true, 'proceso'), false);
+  assert.equal(hayQueMostrarEntrega(null, false, 'proceso'), false);
 });
 
 prueba('regla 4 · en proceso la acción marca el fin del paseo, no avanza', () => {

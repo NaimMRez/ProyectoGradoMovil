@@ -304,6 +304,7 @@ export default function Conversacion() {
           entrega={hilo.entrega}
           solicitudId={vinculada.id}
           esDueno={usuario.rol === 'dueno'}
+          estado={vinculada.estado}
           contraparte={hilo.contraparte.primerNombre}
           mascotas={vinculada.mascotasEtiqueta}
         />

@@ -87,12 +87,55 @@ export function etiquetaAccionCuidador(solicitud: Solicitud): string {
 /**
  * El cuidador tiene que teclear el código para empezar el paseo.
  *
- * Se mira el bloque `entrega` y no el estado: es el servidor el que decide si
- * hay algo que entregar, y en el hilo de un cuidador descartado ese bloque no
- * viene aunque la solicitud esté aceptada.
+ * Mira el bloque `entrega` **y** el estado, y hacen falta los dos. El bloque,
+ * porque es el servidor quien decide si hay algo que entregar: en el hilo de un
+ * cuidador descartado no viene aunque la solicitud esté aceptada. Y el estado,
+ * porque la casilla no aparece hasta `enCamino`.
+ *
+ * Esa espera es deliberada. En `aceptada` el paseo puede ser para dentro de dos
+ * días, y una casilla de código esperando desde entonces sugiere que hay algo
+ * que hacer cuando no lo hay. Pidiéndola sólo al ir en camino, los dos pasos se
+ * leen en orden: aviso que salgo, llego, me dan el código, empieza el paseo.
+ *
+ * **El servidor sí acepta el código desde `aceptada`**, y la diferencia es a
+ * propósito: si el toque de "voy en camino" no llegó —sin cobertura, por
+ * ejemplo—, el cuidador no se queda tirado en la puerta. La app ofrece el camino
+ * normal; el servidor aguanta el raro.
  */
-export function cuidadorDebeEntregar(entrega: Entrega | null): boolean {
-  return entrega !== null && !entrega.agotado;
+export function cuidadorDebeEntregar(
+  entrega: Entrega | null,
+  estado: EstadoServicio,
+): boolean {
+  return entrega !== null && !entrega.agotado && estado === 'enCamino';
+}
+
+/**
+ * Si la tarjeta del traspaso tiene algo que decirle a quien la mira.
+ *
+ * La necesitan las dos pantallas **antes** de pintar el marco: una tarjeta o
+ * una barra vacías ocupan sitio y no dicen nada, y en el chat una franja en
+ * blanco encima del compositor se lee como un fallo.
+ *
+ * Los tres casos, en orden de precedencia:
+ *
+ * - Bloqueado: les toca a los dos. El cuidador tiene que saber que ya no sirve
+ *   teclear, y el dueño que ahora depende de él.
+ * - El dueño: desde que acepta. Tenerlo a mano antes de que el cuidador llegue
+ *   es justamente de lo que sirve.
+ * - El cuidador: sólo al ir en camino.
+ *
+ * Devuelve un predicado de tipo y no un booleano: donde se comprueba, lo que
+ * viene después ya puede tratar el bloque como presente sin repetir el `?`.
+ */
+export function hayQueMostrarEntrega(
+  entrega: Entrega | null,
+  esDueno: boolean,
+  estado: EstadoServicio,
+): entrega is Entrega {
+  if (!entrega) return false;
+  if (entrega.agotado) return true;
+  if (esDueno) return true;
+  return cuidadorDebeEntregar(entrega, estado);
 }
 
 /** Al dueño le toca dictar el código, mientras le quede vida. */
