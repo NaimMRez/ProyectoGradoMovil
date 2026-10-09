@@ -128,8 +128,14 @@ export default function TarjetaEntrega({
           </Texto>
         </View>
 
+        {/* El **cuándo** es la mitad del mecanismo, y es lo único que el
+            dueño puede estropear. Dictado por teléfono antes de que el
+            cuidador llegue, el código deja de probar nada: el paseo quedaría
+            registrado como empezado con el perro todavía en casa. Por eso la
+            instrucción va con su motivo pegado — "sólo cuando" a secas se lee
+            como una recomendación. */}
         <Texto variante="meta" color={texto.secundario} style={{ lineHeight: 18 }}>
-          {`Cuando le pases a ${mascotas}. Sin este código no puede empezar el paseo.`}
+          {`Dáselo sólo cuando ya tenga a ${mascotas} y esté listo para salir: el paseo empieza en cuanto lo introduzca.`}
         </Texto>
       </View>
     );
