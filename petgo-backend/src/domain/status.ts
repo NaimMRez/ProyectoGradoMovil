@@ -9,28 +9,38 @@ import { errorConflicto, errorProhibido } from '../lib/errores.js';
  * archivo, y todo lo que pase por él tiene que pasar por aquí — incluida
  * cualquier herramienta interna que se añada después.
  *
- * Las reglas salen del cliente y no se negocian:
+ * **El estado sigue la custodia del perro, no el papeleo.** La custodia cambia
+ * de manos exactamente dos veces —cuando el dueño entrega y cuando el cuidador
+ * devuelve— y ésos son los dos únicos puntos donde hace falta el acuerdo de
+ * los dos. Lo que pasa entre medias el cuidador lo informa solo, porque es
+ * información y no custodia: nada se arriesga al decir "voy en camino".
  *
- * 1. `publicada → aceptada → programada → proceso → finalizada`.
+ * 1. `publicada → aceptada → enCamino → proceso → finalizada`.
  *    `cancelada` es terminal y alcanzable desde cualquier punto.
- * 2. El **cuidador** avanza el estado hasta `proceso`. Desde ahí marca el fin
- *    del paseo, lo que **no** finaliza el servicio: activa
- *    `awaitingConfirmation` y deja el estado en `proceso`.
- * 3. **Sólo el dueño** cierra el servicio como `finalizada`, vía
- *    `POST /api/requests/:id/confirm`.
- * 4. **Ambas partes** pueden cancelar en cualquier momento antes de un estado
+ * 2. El cuidador pasa de `aceptada` a `enCamino` él solo. Es el único avance
+ *    unilateral que queda, y lo es porque sólo informa.
+ * 3. **`→ proceso` no se alcanza con un botón: hace falta el código de cuatro
+ *    dígitos del dueño.** Es el primer traspaso, y el código prueba que los
+ *    dos estaban ahí — no sólo que los dos estaban de acuerdo.
+ * 4. Desde `proceso` el cuidador marca el fin del paseo, lo que **no** finaliza
+ *    el servicio: activa `awaitingConfirmation` y deja el estado en `proceso`.
+ * 5. **Sólo el dueño** cierra el servicio como `finalizada`, vía
+ *    `POST /api/requests/:id/confirm`. Es el segundo traspaso.
+ * 6. **Ambas partes** pueden cancelar en cualquier momento antes de un estado
  *    terminal.
- * 5. Mientras `awaitingConfirmation` esté activo, el cuidador no avanza más.
+ * 7. Mientras `awaitingConfirmation` esté activo, el cuidador no avanza más.
+ * 8. Pasados `INTENTOS_ENTREGA_MAX` fallos, el código deja de servir y la
+ *    entrega sólo la confirma el dueño desde su propio teléfono.
  *
- * La bandera existe precisamente para separar "el cuidador terminó" de "el
- * dueño cerró". Sin ella la regla 2 no se puede expresar: `finalizada` querría
- * decir dos cosas distintas según quién la hubiera puesto.
+ * La bandera de la regla 4 existe precisamente para separar "el cuidador
+ * terminó" de "el dueño cerró". Sin ella, `finalizada` querría decir dos cosas
+ * distintas según quién la hubiera puesto.
  */
 
 export const SECUENCIA = [
   EstadoServicio.publicada,
   EstadoServicio.aceptada,
-  EstadoServicio.programada,
+  EstadoServicio.enCamino,
   EstadoServicio.proceso,
   EstadoServicio.finalizada,
 ] as const;
@@ -41,12 +51,35 @@ export const TERMINALES = [
   EstadoServicio.vencida,
 ] as const;
 
+/**
+ * Los estados en los que el perro sigue con su dueño.
+ *
+ * El traspaso se puede hacer desde cualquiera de los dos: `enCamino` es
+ * opcional, y un cuidador que aparece en la puerta sin haber avisado tiene que
+ * poder empezar el paseo igual.
+ */
+export const ANTES_DEL_PASEO = [
+  EstadoServicio.aceptada,
+  EstadoServicio.enCamino,
+] as const;
+
+/**
+ * Cuántos fallos aguanta el código antes de morir.
+ *
+ * Cuatro dígitos son diez mil combinaciones; cinco intentos dejan la
+ * probabilidad de acertar a ciegas en el 0,05 %. Y a quien le acaban de dictar
+ * el código, cinco le sobran: el tope molesta a un atacante y no a un cuidador
+ * con los dedos fríos.
+ */
+export const INTENTOS_ENTREGA_MAX = 5;
+
 /** Lo mínimo que hace falta saber de una solicitud para decidir. */
 export type SolicitudParaReglas = {
   estado: EstadoServicio;
   awaitingConfirmation: boolean;
   duenoId: string;
   cuidadorId: string | null;
+  intentosEntrega: number;
 };
 
 export function esTerminal(estado: EstadoServicio): boolean {
@@ -69,6 +102,97 @@ export function papelEn(
   if (solicitud.cuidadorId === usuarioId) return Rol.cuidador;
   return null;
 }
+
+// ── El traspaso del perro ───────────────────────────────────────────────────
+
+/** Hay un perro pendiente de entregar: ya hay cuidador y el paseo no empezó. */
+export function entregaPendiente(solicitud: SolicitudParaReglas): boolean {
+  return (
+    solicitud.cuidadorId !== null &&
+    (ANTES_DEL_PASEO as readonly EstadoServicio[]).includes(solicitud.estado)
+  );
+}
+
+/** El código se gastó: ya no sirve para nada y hay que ir por el respaldo. */
+export function codigoAgotado(solicitud: SolicitudParaReglas): boolean {
+  return solicitud.intentosEntrega >= INTENTOS_ENTREGA_MAX;
+}
+
+/**
+ * Regla 3: el cuidador asignado puede intentar el código.
+ *
+ * No comprueba el código —eso es cosa del servicio, que es quien lo tiene—,
+ * sólo que tenga sentido intentarlo.
+ */
+export function exigirPuedeEntregar(
+  solicitud: SolicitudParaReglas,
+  usuarioId: string,
+): void {
+  if (papelEn(solicitud, usuarioId) !== Rol.cuidador) {
+    throw errorProhibido('Sólo el cuidador asignado puede empezar el paseo');
+  }
+
+  if (solicitud.estado === EstadoServicio.proceso) {
+    throw errorConflicto('El paseo ya está en marcha');
+  }
+
+  if (esTerminal(solicitud.estado)) {
+    throw errorConflicto('Este servicio ya terminó');
+  }
+
+  if (!entregaPendiente(solicitud)) {
+    throw errorConflicto('No puedes empezar este paseo ahora');
+  }
+
+  // Regla 8. El mensaje dice qué hacer, porque el cuidador está en la puerta
+  // y lo único que le sirve es saber que ahora le toca al dueño.
+  if (codigoAgotado(solicitud)) {
+    throw errorConflicto(
+      'El código quedó bloqueado por demasiados intentos. Pídele al dueño que confirme la entrega desde su teléfono.',
+      'codigoAgotado',
+    );
+  }
+}
+
+/**
+ * Regla 8: el respaldo del dueño, y **sólo** tras agotarse el código.
+ *
+ * Que esté cerrado detrás de los intentos fallidos es el punto. Si el dueño
+ * pudiera confirmar la entrega desde el principio, el código sobraría: a la
+ * semana los cuidadores pedirían "dale nomás" por el chat y la prueba de
+ * presencia se habría convertido en un trámite más. Abierto sólo cuando el
+ * código falla, es lo que salva la entrega sin batería, sin señal o con el
+ * teléfono del dueño en casa.
+ */
+export function exigirPuedeConfirmarEntrega(
+  solicitud: SolicitudParaReglas,
+  usuarioId: string,
+): void {
+  if (papelEn(solicitud, usuarioId) !== Rol.dueno) {
+    throw errorProhibido('Sólo el dueño puede confirmar la entrega');
+  }
+
+  if (solicitud.estado === EstadoServicio.proceso) {
+    throw errorConflicto('El paseo ya está en marcha');
+  }
+
+  if (esTerminal(solicitud.estado)) {
+    throw errorConflicto('Este servicio ya terminó');
+  }
+
+  if (!entregaPendiente(solicitud)) {
+    throw errorConflicto('No hay ninguna entrega pendiente');
+  }
+
+  if (!codigoAgotado(solicitud)) {
+    throw errorConflicto(
+      'Dale tu código al cuidador para que empiece el paseo',
+      'usaElCodigo',
+    );
+  }
+}
+
+// ── El avance del cuidador ──────────────────────────────────────────────────
 
 /** Qué va a pasar si el cuidador pulsa su botón de avanzar. */
 export type AccionCuidador =
@@ -98,21 +222,31 @@ export function resolverAccionCuidador(
     throw errorConflicto('El servicio está cancelado');
   }
 
-  // Regla 5: la bandera bloquea al cuidador hasta que el dueño cierre.
+  // Regla 7: la bandera bloquea al cuidador hasta que el dueño cierre.
   if (solicitud.awaitingConfirmation) {
     throw errorConflicto(
       'Ya marcaste el paseo como terminado. Falta que el dueño lo confirme.',
     );
   }
 
-  // Regla 2: en `proceso` la acción no avanza el estado, marca el fin del paseo.
+  // Regla 4: en `proceso` la acción no avanza el estado, marca el fin del paseo.
   if (solicitud.estado === EstadoServicio.proceso) {
     return { tipo: 'terminarPaseo' };
   }
 
+  // Regla 3: el paso a `proceso` es el traspaso del perro, y ése no lo da un
+  // botón. Antes sí, y era el agujero del flujo: el cuidador declaraba por su
+  // cuenta que tenía el perro en la mano.
+  if (solicitud.estado === EstadoServicio.enCamino) {
+    throw errorConflicto(
+      'Para empezar el paseo necesitas el código de cuatro dígitos del dueño',
+      'faltaCodigo',
+    );
+  }
+
   const siguiente = siguienteEstado(solicitud.estado);
 
-  // Regla 3: el cuidador nunca llega a `finalizada`. Si la secuencia lo llevara
+  // Regla 5: el cuidador nunca llega a `finalizada`. Si la secuencia lo llevara
   // ahí, es que algo se coló antes.
   if (!siguiente || siguiente === EstadoServicio.finalizada) {
     throw errorConflicto('No puedes avanzar este servicio ahora');
@@ -122,7 +256,7 @@ export function resolverAccionCuidador(
 }
 
 /**
- * Regla 3: comprueba que este usuario puede cerrar el servicio.
+ * Regla 5: comprueba que este usuario puede cerrar el servicio.
  *
  * `POST /api/requests/:id/confirm` es **el único camino a `finalizada`** y sólo
  * el dueño puede recorrerlo.
@@ -148,7 +282,7 @@ export function exigirPuedeConfirmar(
   }
 }
 
-/** Regla 4: ambas partes cancelan, hasta que el estado sea terminal. */
+/** Regla 6: ambas partes cancelan, hasta que el estado sea terminal. */
 export function exigirPuedeCancelar(
   solicitud: SolicitudParaReglas,
   usuarioId: string,

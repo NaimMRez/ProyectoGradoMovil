@@ -12,6 +12,7 @@ import PhotoPlaceholder from '../../../src/components/PhotoPlaceholder';
 import PressableScale from '../../../src/components/PressableScale';
 import { Skeleton } from '../../../src/components/Skeleton';
 import StatusBadge from '../../../src/components/StatusBadge';
+import TarjetaEntrega from '../../../src/components/TarjetaEntrega';
 import Texto from '../../../src/components/Texto';
 import {
   useAvanzarEstado,
@@ -194,6 +195,34 @@ export default function Seguimiento() {
           </View>
           <StatusBadge estado={solicitud.estado} etiqueta={solicitud.estadoEtiqueta} />
         </Card>
+
+        {/* ── El traspaso del perro ─────────────────────────────────────── */}
+        {/* Va arriba del timeline, no abajo con las acciones: mientras haya un
+            código pendiente es lo único que se puede hacer en esta pantalla, y
+            el historial es consulta. La misma tarjeta está en el chat — el
+            componente es uno, así que las dos no se pueden desincronizar. */}
+        {solicitud.entrega ? (
+          <Card
+            nivel="flat"
+            radioTarjeta={radio.tarjeta}
+            style={{
+              marginTop: espacio.xxl,
+              padding: espacio['3xl'],
+              backgroundColor: solicitud.entrega.agotado
+                ? ambar.fondo
+                : superficie.destacada,
+              borderColor: solicitud.entrega.agotado ? ambar.borde : borde.suave,
+            }}
+          >
+            <TarjetaEntrega
+              entrega={solicitud.entrega}
+              solicitudId={solicitud.id}
+              esDueno={esDueno}
+              contraparte={contraparte?.primerNombre ?? (esDueno ? 'tu cuidador' : 'el dueño')}
+              mascotas={solicitud.mascotasEtiqueta}
+            />
+          </Card>
+        ) : null}
 
         {/* ── Aviso de confirmación pendiente ──────────────────────────── */}
         {esperando ? (

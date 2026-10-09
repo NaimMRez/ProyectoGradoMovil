@@ -25,8 +25,14 @@ enum Rol {
   cuidador
 }
 
-/// Secuencia: publicada → aceptada → programada → proceso → finalizada.
+/// Secuencia: publicada → aceptada → enCamino → proceso → finalizada.
 /// `cancelada` es terminal y alcanzable desde cualquier punto.
+///
+/// `enCamino` se llamaba `programada`, y ése era el problema: si ya hay
+/// cuidador y ya hay fecha, el paseo *ya* estaba programado. El estado no
+/// registraba ningún hecho del mundo — su único contenido era que alguien
+/// había apretado un botón. Ahora dice algo que sólo el cuidador sabe y que
+/// el dueño necesita: que va para allá.
 ///
 /// `vencida` es terminal y **no la provoca nadie**: la pone el barrido del
 /// servidor cuando llega la hora del paseo y la solicitud sigue publicada. Es
@@ -35,7 +41,7 @@ enum Rol {
 enum EstadoServicio {
   publicada
   aceptada
-  programada
+  enCamino
   proceso
   finalizada
   cancelada
@@ -59,6 +65,9 @@ enum TipoNotificacion {
   iniciado
   aceptado
   cancelada
+  /// Todo lo del traspaso del perro: el código cuando el cuidador va en
+  /// camino, y el aviso al dueño si alguien falla el código demasiadas veces.
+  entrega
 }
 
 model Usuario {
@@ -152,6 +161,24 @@ model Solicitud {
   /// Separa "el cuidador terminó" de "el dueño cerró". Sin esta bandera la
   /// regla de confirmación del cliente no se puede expresar.
   awaitingConfirmation Boolean @default(false) @map("awaiting_confirmation")
+
+  /// Código de entrega: cuatro dígitos que el dueño le dicta al cuidador en la
+  /// puerta, y sin los cuales el paseo no empieza.
+  ///
+  /// **Es una prueba de presencia, no una contraseña.** Nace cuando el dueño
+  /// acepta al cuidador y se borra en cuanto se usa, así que vive lo que dura
+  /// un servicio y sirve una sola vez. Va en claro porque el dueño tiene que
+  /// poder leerlo: cifrarlo impediría justo lo único que hay que hacer con él.
+  ///
+  /// Nulo cuando no hay nada que entregar — antes de aceptar, y después de que
+  /// el paseo arrancara.
+  codigoEntrega String? @map("handover_code")
+
+  /// Cuántas veces se falló el código. Con cuatro dígitos hay diez mil
+  /// combinaciones, así que sin un tope alguien podría probarlas todas; al
+  /// llegar al tope el código deja de servir y la entrega sólo la puede
+  /// confirmar el dueño desde su propio teléfono.
+  intentosEntrega Int @default(0) @map("handover_attempts")
 
   creadoEn      DateTime @default(now()) @map("created_at")
   actualizadoEn DateTime @updatedAt @map("updated_at")

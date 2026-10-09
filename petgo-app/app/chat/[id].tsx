@@ -13,6 +13,7 @@ import PressableScale from '../../src/components/PressableScale';
 import SheetConfirmar from '../../src/components/SheetConfirmar';
 import SheetPerfilUsuario from '../../src/components/SheetPerfilUsuario';
 import StatusBadge from '../../src/components/StatusBadge';
+import { BarraEntrega } from '../../src/components/TarjetaEntrega';
 import { Skeleton } from '../../src/components/Skeleton';
 import Texto from '../../src/components/Texto';
 import {
@@ -288,6 +289,24 @@ export default function Conversacion() {
             onPress={() => setConfirmando(true)}
           />
         </View>
+      ) : null}
+
+      {/* ── El traspaso del perro ────────────────────────────────────────── */}
+      {/* Fija encima del compositor, no como mensaje del hilo: un código no es
+          un mensaje, y a los cinco mensajes se habría ido hacia arriba — justo
+          cuando hay que leerlo con el perro tirando de la correa.
+          Va donde ya estaba la barra de "¿Aceptas a X?", que es el mismo sitio
+          por el mismo motivo: lo que esta conversación tiene que resolver
+          ahora mismo. Sólo aparece en el hilo del cuidador elegido; el servidor
+          no manda el bloque en los demás. */}
+      {hilo?.entrega && vinculada ? (
+        <BarraEntrega
+          entrega={hilo.entrega}
+          solicitudId={vinculada.id}
+          esDueno={usuario.rol === 'dueno'}
+          contraparte={hilo.contraparte.primerNombre}
+          mascotas={vinculada.mascotasEtiqueta}
+        />
       ) : null}
 
       {/* ── Barra de escritura ───────────────────────────────────────────── */}

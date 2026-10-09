@@ -32,6 +32,9 @@ import {
   NOTIFICACIONES,
   SOLICITUDES_CRUDAS,
   USUARIOS,
+  INTENTOS_ENTREGA_MAX,
+  codigoAgotadoMock,
+  entregaPendienteMock,
   serializarConversacion,
   serializarInteres,
   serializarSolicitud,
@@ -348,6 +351,7 @@ export async function listarSolicitudes(
         serializarSolicitud(s, {
           conDistancia: rol === 'cuidador',
           interesados: contarIntereses(s.id),
+          papel: rol,
         }),
       ),
   );
@@ -355,12 +359,14 @@ export async function listarSolicitudes(
 
 /** Sólo las activas, para el inicio del dueño. */
 export async function solicitudesActivas(duenoId: string): Promise<Solicitud[]> {
-  const activas: EstadoServicio[] = ['publicada', 'aceptada', 'programada', 'proceso'];
+  const activas: EstadoServicio[] = ['publicada', 'aceptada', 'enCamino', 'proceso'];
   const propias = bd.solicitudes.filter(
     (s) => s.duenoId === duenoId && activas.includes(s.estado),
   );
   return esperar(
-    propias.map((s) => serializarSolicitud(s, { interesados: contarIntereses(s.id) })),
+    propias.map((s) =>
+      serializarSolicitud(s, { interesados: contarIntereses(s.id), papel: 'dueno' }),
+    ),
   );
 }
 
@@ -418,7 +424,11 @@ export async function solicitudesCercanas(
     // El orden de la lista sale del `ORDER BY dist_km ASC` de la consulta.
     .sort((a, b) => a.metros - b.metros)
     .map(({ solicitud, metros }) =>
-      serializarSolicitud(solicitud, { conDistancia: true, metros }),
+      serializarSolicitud(solicitud, {
+        conDistancia: true,
+        metros,
+        papel: 'cuidador',
+      }),
     );
 
   return esperar(resultado);
@@ -442,6 +452,14 @@ export async function obtenerSolicitud(
       yaMeOfreci: Boolean(mio),
       miInteresId: mio?.id ?? null,
       hiloId: delAsignado?.id ?? null,
+      // De la fila y no del rol de la sesión: un dueño que mire la solicitud
+      // de otro es un tercero, y a un tercero no le toca ningún código.
+      papel:
+        cruda.duenoId === usuarioId
+          ? 'dueno'
+          : cruda.cuidadorId === usuarioId
+            ? 'cuidador'
+            : null,
     }),
   );
 }
@@ -491,7 +509,7 @@ export async function crearSolicitud(
   bd.solicitudes.unshift(cruda);
 
   return esperar({
-    solicitud: serializarSolicitud(cruda),
+    solicitud: serializarSolicitud(cruda, { papel: 'dueno' }),
     toast: 'Solicitud publicada · los cuidadores cercanos ya la ven',
   });
 }
@@ -586,6 +604,9 @@ export async function aceptarInteresado(
 /**
  * El cuidador avanza el estado. En `proceso` la acción no avanza nada: marca
  * el fin del paseo y activa `awaitingConfirmation`.
+ *
+ * El único avance que queda es `aceptada → enCamino`. El paso a `proceso` se
+ * fue a `entregarConCodigo`, porque ahí cambia de manos el perro.
  */
 export async function avanzarEstado(
   solicitudId: string,
@@ -595,6 +616,16 @@ export async function avanzarEstado(
 
   if (cruda.estado === 'finalizada') {
     throw new ErrorApi('El servicio ya está finalizado', 'servidor', 409);
+  }
+  // El mismo mensaje que el servidor, palabra por palabra: si el adaptador
+  // dijera otra cosa, la pantalla se probaría contra un texto que en el
+  // teléfono no aparece.
+  if (cruda.estado === 'enCamino') {
+    throw new ErrorApi(
+      'Para empezar el paseo necesitas el código de cuatro dígitos del dueño',
+      'servidor',
+      409,
+    );
   }
   if (!cuidadorPuedeAvanzar(vista)) {
     throw new ErrorApi('No puedes avanzar este servicio ahora', 'servidor', 409);
@@ -636,6 +667,129 @@ export async function avanzarEstado(
   return esperar({
     solicitud: vistaNueva,
     toast: `Estado actualizado a ${vistaNueva.estadoEtiqueta.toLocaleLowerCase('es-BO')}`,
+  });
+}
+
+/**
+ * `POST /api/requests/:id/handover` — **el único camino a `proceso`**.
+ *
+ * Mismo tope, mismos mensajes y mismo gasto del código que el servidor. El
+ * adaptador siendo más permisivo que el backend es lo que ya ha escondido tres
+ * fallos en este archivo, y aquí la diferencia se notaría en lo peor: una
+ * pantalla que arranca paseos en las pruebas y los rechaza en el teléfono.
+ */
+export async function entregarConCodigo(
+  solicitudId: string,
+  codigo: string,
+): Promise<{ solicitud: Solicitud; toast: string }> {
+  const cruda = buscarSolicitud(solicitudId);
+
+  if (cruda.estado === 'proceso') {
+    throw new ErrorApi('El paseo ya está en marcha', 'servidor', 409);
+  }
+  if (!entregaPendienteMock(cruda)) {
+    throw new ErrorApi('No puedes empezar este paseo ahora', 'servidor', 409);
+  }
+  if (codigoAgotadoMock(cruda)) {
+    throw new ErrorApi(
+      'El código quedó bloqueado por demasiados intentos. Pídele al dueño que confirme la entrega desde su teléfono.',
+      'servidor',
+      409,
+    );
+  }
+
+  if ((cruda.codigoEntrega ?? null) !== codigo.trim()) {
+    cruda.intentosEntrega = (cruda.intentosEntrega ?? 0) + 1;
+    const restantes = INTENTOS_ENTREGA_MAX - cruda.intentosEntrega;
+
+    if (restantes > 0) {
+      throw new ErrorApi(
+        `Ese no es el código de este paseo. ${
+          restantes === 1 ? 'Te queda 1 intento.' : `Te quedan ${restantes} intentos.`
+        }`,
+        'servidor',
+        409,
+      );
+    }
+
+    bd.notificaciones.unshift({
+      id: nuevoId('n'),
+      tipo: 'entrega',
+      titulo: 'El código de entrega quedó bloqueado',
+      cuerpo: `Se falló ${INTENTOS_ENTREGA_MAX} veces el código. Confirma la entrega desde tu teléfono si ya le pasaste la correa.`,
+      horaEtiqueta: 'Ahora',
+      leida: false,
+      solicitudId,
+    });
+
+    throw new ErrorApi(
+      `El código quedó bloqueado tras ${INTENTOS_ENTREGA_MAX} intentos. Pídele al dueño que confirme la entrega desde su teléfono.`,
+      'servidor',
+      409,
+    );
+  }
+
+  cruda.estado = 'proceso';
+  // El código se gasta al usarlo: sirve para una entrega, no para el servicio.
+  cruda.codigoEntrega = null;
+  cruda.intentosEntrega = 0;
+  marcarHora(cruda, 'proceso');
+
+  const vista = serializarSolicitud(cruda, { interesados: contarIntereses(solicitudId) });
+
+  bd.notificaciones.unshift({
+    id: nuevoId('n'),
+    tipo: 'iniciado',
+    titulo: `El paseo de ${vista.mascotasEtiqueta} empezó`,
+    cuerpo: `Solicitud ${cruda.codigo} · salieron a las ${fechaHora(new Date()).split(' · ')[1]}.`,
+    horaEtiqueta: 'Ahora',
+    leida: false,
+    solicitudId,
+  });
+  bd.notificaciones = bd.notificaciones.filter(
+    (n) => !(n.tipo === 'entrega' && n.solicitudId === solicitudId),
+  );
+
+  return esperar({
+    solicitud: vista,
+    toast: `Paseo iniciado · ${vista.mascotasEtiqueta} ya están contigo`,
+  });
+}
+
+/** El respaldo del dueño, sólo cuando el código ya se agotó. */
+export async function confirmarEntrega(
+  solicitudId: string,
+): Promise<{ solicitud: Solicitud; toast: string }> {
+  const cruda = buscarSolicitud(solicitudId);
+
+  if (cruda.estado === 'proceso') {
+    throw new ErrorApi('El paseo ya está en marcha', 'servidor', 409);
+  }
+  if (!entregaPendienteMock(cruda)) {
+    throw new ErrorApi('No hay ninguna entrega pendiente', 'servidor', 409);
+  }
+  // Cerrado hasta que el código muera: si estuviera abierto desde el principio
+  // el código sobraría, y a la semana nadie lo usaría.
+  if (!codigoAgotadoMock(cruda)) {
+    throw new ErrorApi(
+      'Dale tu código al cuidador para que empiece el paseo',
+      'servidor',
+      409,
+    );
+  }
+
+  cruda.estado = 'proceso';
+  cruda.codigoEntrega = null;
+  cruda.intentosEntrega = 0;
+  marcarHora(cruda, 'proceso');
+
+  bd.notificaciones = bd.notificaciones.filter(
+    (n) => !(n.tipo === 'entrega' && n.solicitudId === solicitudId),
+  );
+
+  return esperar({
+    solicitud: serializarSolicitud(cruda, { interesados: contarIntereses(solicitudId) }),
+    toast: 'Entrega confirmada · el paseo empezó',
   });
 }
 
@@ -739,11 +893,25 @@ function estadoDelHilo(interes: InteresCrudo, rol: Rol) {
           ? 'Esta solicitud ya tiene otro cuidador.'
           : null;
 
+  // Sólo en el hilo del cuidador elegido: si tres se ofrecieron hay tres hilos
+  // y la solicitud tiene cuidador en los tres, así que preguntarle sólo al
+  // estado le sacaría la tarjeta también a los dos descartados.
+  const esElElegido = solicitud.cuidadorId === interes.cuidadorId;
+
   return {
     solicitud,
     puedeEscribir: motivoCerrado === null,
     motivoCerrado,
     puedeAceptar: rol === 'dueno' && solicitud.estado === 'publicada' && !solicitud.cuidadorId,
+    entrega:
+      esElElegido && entregaPendienteMock(solicitud)
+        ? {
+            codigo: rol === 'dueno' ? (solicitud.codigoEntrega ?? null) : null,
+            intentosFallidos: solicitud.intentosEntrega ?? 0,
+            agotado: codigoAgotadoMock(solicitud),
+            puedeConfirmarDueno: rol === 'dueno' && codigoAgotadoMock(solicitud),
+          }
+        : null,
   };
 }
 
@@ -752,7 +920,7 @@ function hiloDe(interes: InteresCrudo, usuarioId: string, rol: Rol): Conversacio
   const contraparteId = rol === 'dueno' ? interes.cuidadorId : solicitud.duenoId;
   return serializarConversacion(
     interes.id,
-    serializarSolicitud(solicitud),
+    serializarSolicitud(solicitud, { papel: rol }),
     usuario(contraparteId),
     bd.mensajes.filter((m) => m.interesId === interes.id),
     opciones,

@@ -7,6 +7,7 @@ import type {
   Mascota,
   Mensaje,
   Notificacion,
+  Rol,
   Solicitud,
   Usuario,
 } from '../tipos';
@@ -199,6 +200,14 @@ export type SolicitudCruda = {
   notas: string;
   estado: EstadoServicio;
   awaitingConfirmation: boolean;
+  /**
+   * Código de entrega: los cuatro dígitos que el dueño le dicta al cuidador.
+   *
+   * Nulo mientras no haya nada que entregar. Lo pone el adaptador al aceptar,
+   * igual que el servidor.
+   */
+  codigoEntrega?: string | null;
+  intentosEntrega?: number;
   /** Metros hasta el cuidador. Lo calcula PostGIS; aquí viene precocinado. */
   metros?: number;
   /** Horas registradas de cada transición, para el timeline. */
@@ -236,7 +245,7 @@ export const SOLICITUDES_CRUDAS: SolicitudCruda[] = [
     horas: {
       publicada: 'Hoy · 09:14',
       aceptada: 'Hoy · 11:02',
-      programada: 'Hoy · 16:40',
+      enCamino: 'Hoy · 16:40',
       proceso: 'Hoy · 17:32',
     },
   },
@@ -255,6 +264,10 @@ export const SOLICITUDES_CRUDAS: SolicitudCruda[] = [
     lng: -66.157,
     notas: 'Momo necesita ruta larga; sale por la puerta principal.',
     estado: 'aceptada',
+    // Ya hay cuidador y el perro sigue en casa, así que hay código. Fijo y no
+    // aleatorio: en el adaptador se demuestra la pantalla, y un código que
+    // cambia en cada recarga no se puede teclear dos veces.
+    codigoEntrega: '4821',
     awaitingConfirmation: false,
     metros: 1400,
     horas: { publicada: 'Ayer · 18:20', aceptada: 'Ayer · 19:04' },
@@ -298,7 +311,7 @@ export const SOLICITUDES_CRUDAS: SolicitudCruda[] = [
     horas: {
       publicada: 'Jue · 08:10',
       aceptada: 'Jue · 08:44',
-      programada: 'Jue · 09:30',
+      enCamino: 'Jue · 09:30',
       proceso: 'Jue · 10:02',
       finalizada: 'Jue · 10:36',
     },
@@ -426,7 +439,7 @@ export const SOLICITUDES_CRUDAS: SolicitudCruda[] = [
 const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
   publicada: 'Publicada',
   aceptada: 'Aceptada',
-  programada: 'Programada',
+  enCamino: 'En camino',
   proceso: 'En proceso',
   finalizada: 'Finalizada',
   cancelada: 'Cancelada',
@@ -437,7 +450,7 @@ const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
 export const ORDEN_ESTADOS: EstadoServicio[] = [
   'publicada',
   'aceptada',
-  'programada',
+  'enCamino',
   'proceso',
   'finalizada',
 ];
@@ -445,10 +458,25 @@ export const ORDEN_ESTADOS: EstadoServicio[] = [
 const PASOS: { clave: EstadoServicio; etiqueta: string; icono: NombreIcono }[] = [
   { clave: 'publicada', etiqueta: 'Solicitud publicada', icono: 'campaign' },
   { clave: 'aceptada', etiqueta: 'Solicitud aceptada', icono: 'how_to_reg' },
-  { clave: 'programada', etiqueta: 'Servicio programado', icono: 'event_available' },
+  { clave: 'enCamino', etiqueta: 'Cuidador en camino', icono: 'near_me' },
   { clave: 'proceso', etiqueta: 'Servicio en proceso', icono: 'directions_walk' },
   { clave: 'finalizada', etiqueta: 'Servicio finalizado', icono: 'flag' },
 ];
+
+/** Espejo de `entregaPendiente` del backend. */
+export function entregaPendienteMock(cruda: SolicitudCruda): boolean {
+  return (
+    cruda.cuidadorId !== null &&
+    (cruda.estado === 'aceptada' || cruda.estado === 'enCamino')
+  );
+}
+
+/** Espejo de `INTENTOS_ENTREGA_MAX` y `codigoAgotado`. */
+export const INTENTOS_ENTREGA_MAX = 5;
+
+export function codigoAgotadoMock(cruda: SolicitudCruda): boolean {
+  return (cruda.intentosEntrega ?? 0) >= INTENTOS_ENTREGA_MAX;
+}
 
 function construirHitos(cruda: SolicitudCruda): Hito[] {
   const cancelada = cruda.estado === 'cancelada';
@@ -463,12 +491,14 @@ function construirHitos(cruda: SolicitudCruda): Hito[] {
     else if (i === indiceActual) fase = 'actual';
     else fase = 'pendiente';
 
-    // El paso final se queda esperando mientras la bandera esté activa: el
-    // cuidador terminó, pero sólo el dueño cierra el servicio.
+    // Los dos pasos que dependen del otro dicen a qué esperan, en vez de un
+    // "Pendiente" que no distingue "todavía no toca" de "te toca a ti".
     const detalle =
-      paso.clave === 'finalizada' && cruda.awaitingConfirmation
-        ? 'Esperando confirmación del dueño'
-        : (hora ?? 'Pendiente');
+      paso.clave === 'proceso' && entregaPendienteMock(cruda)
+        ? 'Falta el código del dueño'
+        : paso.clave === 'finalizada' && cruda.awaitingConfirmation
+          ? 'Esperando confirmación del dueño'
+          : (hora ?? 'Pendiente');
 
     return { clave: paso.clave, etiqueta: paso.etiqueta, icono: paso.icono, fase, detalle };
   });
@@ -506,6 +536,14 @@ export function serializarSolicitud(
     miInteresId?: string | null;
     /** El hilo con el cuidador asignado. */
     hiloId?: string | null;
+    /**
+     * El papel de quien mira. Decide si el código de entrega viaja.
+     *
+     * Sin él no viaja, que es el valor por defecto correcto: aquí el adaptador
+     * tiene que ser **igual de estricto** que el servidor. Ser más permisivo es
+     * lo que ya ha escondido tres fallos en este archivo.
+     */
+    papel?: Rol | null;
   } = {},
 ): Solicitud {
   const mascotas = mascotasPorId(cruda.mascotaIds);
@@ -528,6 +566,16 @@ export function serializarSolicitud(
       ? (USUARIOS.find((u) => u.id === cruda.cuidadorId) ?? null)
       : null,
     awaitingConfirmation: cruda.awaitingConfirmation,
+    entrega: entregaPendienteMock(cruda)
+      ? {
+          // Sólo al dueño, igual que en el backend.
+          codigo: opciones.papel === 'dueno' ? (cruda.codigoEntrega ?? null) : null,
+          intentosFallidos: cruda.intentosEntrega ?? 0,
+          agotado: codigoAgotadoMock(cruda),
+          puedeConfirmarDueno:
+            opciones.papel === 'dueno' && codigoAgotadoMock(cruda),
+        }
+      : null,
     duenoId: cruda.duenoId,
     cuidadorId: cruda.cuidadorId,
     mascotas,
@@ -726,7 +774,20 @@ export function serializarConversacion(
   solicitud: Solicitud,
   contraparte: Usuario,
   mensajes: Mensaje[],
-  opciones: { puedeEscribir: boolean; motivoCerrado: string | null; puedeAceptar: boolean },
+  opciones: {
+    puedeEscribir: boolean;
+    motivoCerrado: string | null;
+    puedeAceptar: boolean;
+    /**
+     * El traspaso, para la tarjeta fija del chat.
+     *
+     * Lo resuelve el adaptador y no esta función, porque hace falta saber si
+     * este hilo es el **del cuidador elegido**: si tres se ofrecieron hay tres
+     * hilos y la solicitud tiene cuidador en los tres, así que mirar sólo el
+     * estado les sacaría la tarjeta también a los descartados.
+     */
+    entrega: Conversacion['entrega'];
+  },
 ): Conversacion {
   const ultimo = mensajes[mensajes.length - 1];
   return {

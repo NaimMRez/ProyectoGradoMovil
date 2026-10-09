@@ -28,7 +28,14 @@ export type ClaveError =
   | 'noEncontrada'
   | 'validacion'
   | 'credenciales'
-  | 'prohibido';
+  | 'prohibido'
+  // Las cuatro del código de entrega. La app no ramifica por ellas —le basta
+  // el mensaje, que ya dice qué hacer—, pero dejan el motivo del rechazo en el
+  // registro sin tener que leer el texto.
+  | 'codigoIncorrecto'
+  | 'codigoAgotado'
+  | 'usaElCodigo'
+  | 'faltaCodigo';
 
 export class ErrorHttp extends Error {
   constructor(

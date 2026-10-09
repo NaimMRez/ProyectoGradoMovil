@@ -323,6 +323,59 @@ export function useAvanzarEstado() {
   });
 }
 
+/**
+ * El código del dueño: el único camino a `proceso`.
+ *
+ * Invalida también las conversaciones, porque la tarjeta del traspaso vive en
+ * las dos pantallas. Sin esto, el cuidador arranca el paseo desde el chat y la
+ * tarjeta se queda ahí pidiéndole un código que ya gastó.
+ */
+export function useEntregarConCodigo() {
+  const cliente = useQueryClient();
+  const invalidar = useInvalidarSolicitud();
+  const { mostrar } = useToast();
+
+  return useMutation({
+    mutationFn: ({ solicitudId, codigo }: { solicitudId: string; codigo: string }) =>
+      api.entregarConCodigo(solicitudId, codigo),
+    onSuccess: ({ toast }, { solicitudId }) => {
+      invalidar(solicitudId);
+      void cliente.invalidateQueries({ queryKey: ['conversacion'] });
+      void cliente.invalidateQueries({ queryKey: ['conversaciones'] });
+      mostrar(toast);
+    },
+    onError: (error) => {
+      // El mensaje del servidor es el que importa: lleva los intentos que
+      // quedan, y "No pudimos empezar el paseo" no dice nada de eso.
+      mostrar(error instanceof ErrorApi ? error.message : 'No pudimos empezar el paseo', {
+        tono: 'error',
+      });
+    },
+  });
+}
+
+/** El respaldo del dueño, cuando el código ya se agotó. */
+export function useConfirmarEntrega() {
+  const cliente = useQueryClient();
+  const invalidar = useInvalidarSolicitud();
+  const { mostrar } = useToast();
+
+  return useMutation({
+    mutationFn: (solicitudId: string) => api.confirmarEntrega(solicitudId),
+    onSuccess: ({ toast }, solicitudId) => {
+      invalidar(solicitudId);
+      void cliente.invalidateQueries({ queryKey: ['conversacion'] });
+      void cliente.invalidateQueries({ queryKey: ['conversaciones'] });
+      mostrar(toast);
+    },
+    onError: (error) => {
+      mostrar(error instanceof ErrorApi ? error.message : 'No pudimos confirmar la entrega', {
+        tono: 'aviso',
+      });
+    },
+  });
+}
+
 /** El único camino a `finalizada`, y sólo el dueño puede recorrerlo. */
 export function useConfirmarFinalizacion() {
   const invalidar = useInvalidarSolicitud();

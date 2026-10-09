@@ -224,7 +224,7 @@ export const toast = {
 export type EstadoServicio =
   | 'publicada'
   | 'aceptada'
-  | 'programada'
+  | 'enCamino'
   | 'proceso'
   | 'finalizada'
   | 'cancelada'
@@ -233,7 +233,7 @@ export type EstadoServicio =
 export const estado: Record<EstadoServicio, { fondo: string; texto: string }> = {
   publicada: { fondo: '#d6f0ff', texto: '#16558c' },
   aceptada: { fondo: '#d2f6dd', texto: '#00572e' },
-  programada: { fondo: '#eae7ff', texto: '#554589' },
+  enCamino: { fondo: '#eae7ff', texto: '#554589' },
   proceso: { fondo: '#ffeac2', texto: '#8c4a00' },
   finalizada: { fondo: '#eaeeeb', texto: '#535a55' },
   cancelada: { fondo: '#ffe2de', texto: '#a03f3c' },
@@ -249,7 +249,8 @@ export type TipoNotificacion =
   | 'confirmar'
   | 'iniciado'
   | 'aceptado'
-  | 'cancelada';
+  | 'cancelada'
+  | 'entrega';
 
 export const notificacion: Record<
   TipoNotificacion,
@@ -260,6 +261,10 @@ export const notificacion: Record<
   iniciado: { fondo: '#d2f6dd', icono: '#005129' },
   aceptado: { fondo: '#d2f6dd', icono: '#005129' },
   cancelada: { fondo: '#ffe7e4', icono: '#a03f3c' },
+  // Lila, el mismo de `enCamino`: las dos notificaciones de este tipo —el
+  // código y el aviso de que se bloqueó— pasan mientras el cuidador va para
+  // allá, y conviene que se reconozcan como la misma cosa.
+  entrega: { fondo: '#eae7ff', icono: '#4a3b7d' },
 };
 
 /**

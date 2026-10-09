@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 
 import {
   SECUENCIA,
+  cuidadorDebeEntregar,
   cuidadorPuedeAvanzar,
+  duenoDictaCodigo,
   duenoPuedeConfirmar,
   esTerminal,
   etiquetaAccionCuidador,
@@ -74,8 +76,8 @@ const sol = (over: Record<string, unknown> = {}) =>
 
 console.log('\nReglas de estado del servicio\n');
 
-prueba('la secuencia es publicada → aceptada → programada → proceso → finalizada', () => {
-  assert.deepEqual(SECUENCIA, ['publicada', 'aceptada', 'programada', 'proceso', 'finalizada']);
+prueba('la secuencia es publicada → aceptada → enCamino → proceso → finalizada', () => {
+  assert.deepEqual(SECUENCIA, ['publicada', 'aceptada', 'enCamino', 'proceso', 'finalizada']);
   assert.equal(siguienteEstado('publicada'), 'aceptada');
   assert.equal(siguienteEstado('proceso'), 'finalizada');
   assert.equal(siguienteEstado('finalizada'), null);
@@ -87,15 +89,40 @@ prueba('finalizada y cancelada son terminales', () => {
   assert.equal(esTerminal('proceso'), false);
 });
 
-prueba('regla 2 · el cuidador avanza hasta proceso', () => {
+prueba('regla 2 · el único avance con botón es aceptada → enCamino', () => {
   assert.equal(cuidadorPuedeAvanzar(sol({ estado: 'aceptada', cuidadorId: 'u-c' })), true);
-  assert.equal(cuidadorPuedeAvanzar(sol({ estado: 'programada', cuidadorId: 'u-c' })), true);
-  assert.equal(cuidadorPuedeAvanzar(sol({ estado: 'proceso', cuidadorId: 'u-c' })), true);
   // Sin cuidador asignado no hay nadie que pueda avanzar.
   assert.equal(cuidadorPuedeAvanzar(sol({ estado: 'aceptada', cuidadorId: null })), false);
 });
 
-prueba('regla 2 · en proceso la acción marca el fin del paseo, no avanza', () => {
+prueba('regla 3 · desde enCamino no hay botón: el paso siguiente es el código', () => {
+  // Es la mitad del arreglo. Mientras existió ese botón, el cuidador declaraba
+  // por su cuenta que ya tenía el perro en la mano.
+  assert.equal(cuidadorPuedeAvanzar(sol({ estado: 'enCamino', cuidadorId: 'u-c' })), false);
+});
+
+prueba('regla 3 · el código abre el paseo y el tope lo cierra', () => {
+  const vivo = { codigo: '4821', intentosFallidos: 0, agotado: false, puedeConfirmarDueno: false };
+  assert.equal(cuidadorDebeEntregar(vivo), true);
+  assert.equal(duenoDictaCodigo(vivo), true);
+
+  // Al cuidador el servidor le manda el bloque sin código. Sigue teniendo que
+  // teclearlo, pero no puede dictarlo: es lo que hace que probarlo signifique algo.
+  const sinCodigo = { ...vivo, codigo: null };
+  assert.equal(cuidadorDebeEntregar(sinCodigo), true);
+  assert.equal(duenoDictaCodigo(sinCodigo), false);
+
+  // Agotado, ya no se teclea ni se dicta: le toca al dueño.
+  const agotado = { codigo: '4821', intentosFallidos: 5, agotado: true, puedeConfirmarDueno: true };
+  assert.equal(cuidadorDebeEntregar(agotado), false);
+  assert.equal(duenoDictaCodigo(agotado), false);
+
+  // Sin entrega pendiente no hay nada que hacer en ninguno de los dos lados.
+  assert.equal(cuidadorDebeEntregar(null), false);
+  assert.equal(duenoDictaCodigo(null), false);
+});
+
+prueba('regla 4 · en proceso la acción marca el fin del paseo, no avanza', () => {
   const enProceso = sol({ estado: 'proceso', cuidadorId: 'u-c' });
   assert.equal(marcaFinDePaseo(enProceso), true);
   assert.equal(etiquetaAccionCuidador(enProceso), 'Marcar como terminado');
@@ -105,13 +132,13 @@ prueba('regla 2 · en proceso la acción marca el fin del paseo, no avanza', () 
   assert.equal(etiquetaAccionCuidador(antes), 'Actualizar estado');
 });
 
-prueba('regla 5 · con awaitingConfirmation el cuidador no avanza más', () => {
+prueba('regla 7 · con awaitingConfirmation el cuidador no avanza más', () => {
   const esperando = sol({ estado: 'proceso', cuidadorId: 'u-c', awaitingConfirmation: true });
   assert.equal(cuidadorPuedeAvanzar(esperando), false);
   assert.equal(marcaFinDePaseo(esperando), false);
 });
 
-prueba('regla 3 · sólo el dueño cierra, y sólo si el cuidador ya terminó', () => {
+prueba('regla 5 · sólo el dueño cierra, y sólo si el cuidador ya terminó', () => {
   assert.equal(
     duenoPuedeConfirmar(sol({ estado: 'proceso', cuidadorId: 'u-c', awaitingConfirmation: true })),
     true,
@@ -132,8 +159,8 @@ prueba('regla 1 · finalizada no es alcanzable avanzando', () => {
   assert.equal(marcaFinDePaseo(enProceso), true, 'proceso no debe saltar a finalizada');
 });
 
-prueba('regla 4 · ambas partes cancelan antes de un estado terminal', () => {
-  for (const estado of ['publicada', 'aceptada', 'programada', 'proceso']) {
+prueba('regla 6 · ambas partes cancelan antes de un estado terminal', () => {
+  for (const estado of ['publicada', 'aceptada', 'enCamino', 'proceso']) {
     assert.equal(puedeCancelar(sol({ estado })), true, estado);
   }
   assert.equal(puedeCancelar(sol({ estado: 'finalizada' })), false);

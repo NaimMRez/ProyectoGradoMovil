@@ -1,11 +1,20 @@
 import { EstadoServicio, Rol, TipoNotificacion } from '../../generated/prisma/enums.js';
 import { prisma } from '../../lib/prisma.js';
-import { errorNoEncontrado, errorProhibido, errorRegla } from '../../lib/errores.js';
+import {
+  errorConflicto,
+  errorNoEncontrado,
+  errorProhibido,
+  errorRegla,
+} from '../../lib/errores.js';
 import { codigoSolicitud, primerNombre, unirNombres } from '../../lib/texto.js';
+import { coincideCodigo } from '../../lib/codigos.js';
 import { hora } from '../../lib/fechas.js';
 import {
+  INTENTOS_ENTREGA_MAX,
   exigirPuedeCancelar,
   exigirPuedeConfirmar,
+  exigirPuedeConfirmarEntrega,
+  exigirPuedeEntregar,
   papelEn,
   resolverAccionCuidador,
 } from '../../domain/status.js';
@@ -55,7 +64,7 @@ export async function listarDelUsuario(
     orderBy: { fechaHora: 'desc' },
   });
 
-  return filas.map((f) => serializarSolicitud(f));
+  return filas.map((f) => serializarSolicitud(f, { papel: rol }));
 }
 
 /** Las que siguen vivas, para el inicio del dueño. */
@@ -67,7 +76,7 @@ export async function activasDelDueno(duenoId: string): Promise<SolicitudSeriali
         in: [
           EstadoServicio.publicada,
           EstadoServicio.aceptada,
-          EstadoServicio.programada,
+          EstadoServicio.enCamino,
           EstadoServicio.proceso,
         ],
       },
@@ -76,7 +85,7 @@ export async function activasDelDueno(duenoId: string): Promise<SolicitudSeriali
     orderBy: { fechaHora: 'asc' },
   });
 
-  return filas.map((f) => serializarSolicitud(f));
+  return filas.map((f) => serializarSolicitud(f, { papel: Rol.dueno }));
 }
 
 /** Solicitudes cerca del cuidador. Es la consulta geoespacial. */
@@ -89,7 +98,12 @@ export async function cercanas(
 
   const metrosPorId = new Map(cercanas.map((c) => [c.id, c.metros]));
 
-  return filas.map((f) => serializarSolicitud(f, { metros: metrosPorId.get(f.id) ?? null }));
+  return filas.map((f) =>
+    serializarSolicitud(f, {
+      metros: metrosPorId.get(f.id) ?? null,
+      papel: Rol.cuidador,
+    }),
+  );
 }
 
 /**
@@ -121,6 +135,9 @@ export async function obtener(
     yaMeOfreci: Boolean(mio),
     miInteresId: mio?.id ?? null,
     hiloId: delAsignado?.id ?? null,
+    // De la fila y no del rol de la sesión: un dueño que mire la solicitud de
+    // otro es un tercero, y a un tercero no le toca ningún código.
+    papel: papelEn(fila, usuarioId),
   });
 }
 
@@ -166,7 +183,7 @@ export async function crear(
   });
 
   return {
-    datos: serializarSolicitud(creada),
+    datos: serializarSolicitud(creada, { papel: Rol.dueno }),
     toast: 'Solicitud publicada · los cuidadores cercanos ya la ven',
   };
 }
@@ -176,7 +193,7 @@ export async function crear(
 const ETIQUETA_MINUSCULA: Record<EstadoServicio, string> = {
   publicada: 'publicada',
   aceptada: 'aceptada',
-  programada: 'programada',
+  enCamino: 'en camino',
   proceso: 'en proceso',
   finalizada: 'finalizada',
   cancelada: 'cancelada',
@@ -187,6 +204,10 @@ const ETIQUETA_MINUSCULA: Record<EstadoServicio, string> = {
  * El cuidador avanza el estado — o marca el fin del paseo, que **no** es lo
  * mismo. En `proceso` la acción activa `awaitingConfirmation` y deja el estado
  * donde estaba: el servicio no se cierra hasta que el dueño lo confirme.
+ *
+ * El único avance que queda aquí es `aceptada → enCamino`, y es unilateral a
+ * propósito: sólo informa. El paso a `proceso` se fue a `entregarConCodigo`,
+ * porque ahí cambia de manos el perro y eso no lo decide un botón.
  */
 export async function avanzarEstado(
   id: string,
@@ -231,7 +252,7 @@ export async function avanzarEstado(
     });
 
     return {
-      datos: serializarSolicitud(actualizada),
+      datos: serializarSolicitud(actualizada, { papel: Rol.cuidador }),
       toast: 'Marcado como terminado · esperando confirmación del dueño',
     };
   }
@@ -246,7 +267,11 @@ export async function avanzarEstado(
       include: INCLUIR_SOLICITUD,
     });
 
-    if (accion.siguiente === EstadoServicio.proceso) {
+    // "Va en camino" es el momento exacto en que el código empieza a hacer
+    // falta, así que la notificación lo lleva puesto: el dueño lo lee de la
+    // bandeja sin ir a buscarlo a ninguna pantalla, que es lo que se agradece
+    // con un perro tirando de la correa.
+    if (accion.siguiente === EstadoServicio.enCamino) {
       const nombres = unirNombres(solicitud.mascotas.map((p) => p.mascota.nombre));
       const cuidador = await tx.usuario.findUniqueOrThrow({
         where: { id: usuarioId },
@@ -256,9 +281,11 @@ export async function avanzarEstado(
       await tx.notificacion.create({
         data: {
           usuarioId: solicitud.duenoId,
-          tipo: TipoNotificacion.iniciado,
-          titulo: `${primerNombre(cuidador.nombre)} marcó el paseo como iniciado`,
-          cuerpo: `Solicitud ${codigoSolicitud(solicitud.codigo)} · ${nombres} salieron a las ${hora(new Date())}.`,
+          tipo: TipoNotificacion.entrega,
+          titulo: `${primerNombre(cuidador.nombre)} va en camino`,
+          cuerpo: solicitud.codigoEntrega
+            ? `Tu código de entrega es ${solicitud.codigoEntrega} · dáselo cuando le pases a ${nombres}.`
+            : `Solicitud ${codigoSolicitud(solicitud.codigo)} · prepara a ${nombres}.`,
           solicitudId: id,
         },
       });
@@ -274,8 +301,201 @@ export async function avanzarEstado(
   emitirA([actualizada.duenoId], { tipo: 'notificacion' });
 
   return {
-    datos: serializarSolicitud(actualizada),
+    datos: serializarSolicitud(actualizada, { papel: Rol.cuidador }),
     toast: `Estado actualizado a ${ETIQUETA_MINUSCULA[accion.siguiente]}`,
+  };
+}
+
+// ── El traspaso del perro ───────────────────────────────────────────────────
+
+/**
+ * `POST /api/requests/:id/handover` — **el único camino a `proceso`**.
+ *
+ * El cuidador teclea los cuatro dígitos que el dueño le acaba de dictar. Antes
+ * esto era un botón que el cuidador pulsaba solo, y ahí estaba el agujero del
+ * flujo: declaraba por su cuenta que ya tenía el perro en la mano.
+ *
+ * El código no demuestra que el dueño esté *de acuerdo* —eso ya lo demostró al
+ * aceptarlo—, demuestra que **estaba ahí**. A un botón de confirmar se le puede
+ * dar desde el otro lado de la ciudad; un número que sólo está en su pantalla,
+ * no.
+ */
+export async function entregarConCodigo(
+  id: string,
+  usuarioId: string,
+  codigo: string,
+): Promise<Resultado<SolicitudSerializada>> {
+  const previa = await buscarParaReglas(id);
+  if (!previa) throw errorNoEncontrado('No encontramos esta solicitud');
+
+  exigirPuedeEntregar(previa, usuarioId);
+
+  if (!coincideCodigo(previa.codigoEntrega, codigo)) {
+    // El fallo se guarda aunque no haya transición: es el contador el que
+    // sostiene el tope, y sin persistirlo bastaría con reintentar.
+    const { intentosEntrega } = await prisma.solicitud.update({
+      where: { id },
+      data: { intentosEntrega: { increment: 1 } },
+      select: { intentosEntrega: true },
+    });
+
+    const restantes = INTENTOS_ENTREGA_MAX - intentosEntrega;
+
+    if (restantes > 0) {
+      throw errorConflicto(
+        `Ese no es el código de este paseo. ${
+          restantes === 1 ? 'Te queda 1 intento.' : `Te quedan ${restantes} intentos.`
+        }`,
+        'codigoIncorrecto',
+      );
+    }
+
+    // Agotado. Se avisa al dueño, porque a partir de ahora la entrega depende
+    // de él y no tiene cómo enterarse: el cuidador está en su puerta y el
+    // botón de respaldo le acaba de aparecer sin explicación.
+    const solicitud = await prisma.solicitud.findUniqueOrThrow({
+      where: { id },
+      include: INCLUIR_SOLICITUD,
+    });
+    const nombres = unirNombres(solicitud.mascotas.map((p) => p.mascota.nombre));
+
+    await prisma.notificacion.create({
+      data: {
+        usuarioId: solicitud.duenoId,
+        tipo: TipoNotificacion.entrega,
+        titulo: 'El código de entrega quedó bloqueado',
+        cuerpo: `Se falló ${INTENTOS_ENTREGA_MAX} veces el código del paseo de ${nombres}. Confirma la entrega desde tu teléfono si ya le pasaste la correa.`,
+        solicitudId: id,
+      },
+    });
+
+    emitirA([solicitud.duenoId], { tipo: 'notificacion' });
+    emitirA([solicitud.duenoId, solicitud.cuidadorId], {
+      tipo: 'solicitud',
+      solicitudId: id,
+    });
+
+    throw errorConflicto(
+      `El código quedó bloqueado tras ${INTENTOS_ENTREGA_MAX} intentos. Pídele al dueño que confirme la entrega desde su teléfono.`,
+      'codigoAgotado',
+    );
+  }
+
+  const actualizada = await prisma.$transaction(async (tx) => {
+    const solicitud = await tx.solicitud.update({
+      where: { id },
+      data: {
+        estado: EstadoServicio.proceso,
+        // El código se gasta al usarlo. Sirve para una entrega, no para el
+        // servicio entero: dejarlo vivo sería dejar una llave puesta.
+        codigoEntrega: null,
+        intentosEntrega: 0,
+        eventos: { create: { estado: EstadoServicio.proceso } },
+      },
+      include: INCLUIR_SOLICITUD,
+    });
+
+    const nombres = unirNombres(solicitud.mascotas.map((p) => p.mascota.nombre));
+
+    await tx.notificacion.create({
+      data: {
+        usuarioId: solicitud.duenoId,
+        tipo: TipoNotificacion.iniciado,
+        titulo: `El paseo de ${nombres} empezó`,
+        cuerpo: `Solicitud ${codigoSolicitud(solicitud.codigo)} · salieron a las ${hora(new Date())}.`,
+        solicitudId: id,
+      },
+    });
+
+    // El aviso del código ya cumplió: el paseo arrancó y ese número no vuelve
+    // a servir para nada.
+    await tx.notificacion.deleteMany({
+      where: { solicitudId: id, tipo: TipoNotificacion.entrega },
+    });
+
+    return solicitud;
+  });
+
+  emitirA([actualizada.duenoId, actualizada.cuidadorId], {
+    tipo: 'solicitud',
+    solicitudId: id,
+  });
+  emitirA([actualizada.duenoId], { tipo: 'notificacion' });
+
+  const nombres = unirNombres(actualizada.mascotas.map((p) => p.mascota.nombre));
+
+  return {
+    datos: serializarSolicitud(actualizada, { papel: Rol.cuidador }),
+    toast: `Paseo iniciado · ${nombres} ya están contigo`,
+  };
+}
+
+/**
+ * `POST /api/requests/:id/handover/confirm` — el respaldo del dueño.
+ *
+ * Lleva al mismo `proceso`, pero sólo se abre cuando el código ya se agotó. Es
+ * la salida para el teléfono sin batería, la casa sin señal y el dueño que dejó
+ * el móvil adentro — sin ella, el código convertiría cualquiera de esas tres
+ * cosas en un paseo que no se puede empezar.
+ */
+export async function confirmarEntrega(
+  id: string,
+  usuarioId: string,
+): Promise<Resultado<SolicitudSerializada>> {
+  const previa = await buscarParaReglas(id);
+  if (!previa) throw errorNoEncontrado('No encontramos esta solicitud');
+
+  exigirPuedeConfirmarEntrega(previa, usuarioId);
+
+  const actualizada = await prisma.$transaction(async (tx) => {
+    const solicitud = await tx.solicitud.update({
+      where: { id },
+      data: {
+        estado: EstadoServicio.proceso,
+        codigoEntrega: null,
+        intentosEntrega: 0,
+        eventos: { create: { estado: EstadoServicio.proceso } },
+      },
+      include: INCLUIR_SOLICITUD,
+    });
+
+    const nombres = unirNombres(solicitud.mascotas.map((p) => p.mascota.nombre));
+    const dueno = await tx.usuario.findUniqueOrThrow({
+      where: { id: usuarioId },
+      select: { nombre: true },
+    });
+
+    // Aquí el avisado es el cuidador, al contrario que en el camino normal: es
+    // él quien está esperando con el código bloqueado y necesita saber que ya
+    // puede salir.
+    if (solicitud.cuidadorId) {
+      await tx.notificacion.create({
+        data: {
+          usuarioId: solicitud.cuidadorId,
+          tipo: TipoNotificacion.iniciado,
+          titulo: `${primerNombre(dueno.nombre)} confirmó la entrega`,
+          cuerpo: `Solicitud ${codigoSolicitud(solicitud.codigo)} · el paseo de ${nombres} ya está en marcha.`,
+          solicitudId: id,
+        },
+      });
+    }
+
+    await tx.notificacion.deleteMany({
+      where: { solicitudId: id, tipo: TipoNotificacion.entrega },
+    });
+
+    return solicitud;
+  });
+
+  emitirA([actualizada.duenoId, actualizada.cuidadorId], {
+    tipo: 'solicitud',
+    solicitudId: id,
+  });
+  emitirA([actualizada.cuidadorId], { tipo: 'notificacion' });
+
+  return {
+    datos: serializarSolicitud(actualizada, { papel: Rol.dueno }),
+    toast: 'Entrega confirmada · el paseo empezó',
   };
 }
 
@@ -333,7 +553,7 @@ export async function confirmarFinalizacion(
   const nombres = unirNombres(actualizada.mascotas.map((p) => p.mascota.nombre));
 
   return {
-    datos: serializarSolicitud(actualizada),
+    datos: serializarSolicitud(actualizada, { papel: Rol.dueno }),
     toast: `Servicio de ${nombres} finalizado`,
   };
 }
@@ -390,5 +610,8 @@ export async function cancelar(
   });
   emitirA([laOtraParte], { tipo: 'notificacion' });
 
-  return { datos: serializarSolicitud(actualizada), toast: 'Servicio cancelado' };
+  return {
+    datos: serializarSolicitud(actualizada, { papel: quienCancela }),
+    toast: 'Servicio cancelado',
+  };
 }

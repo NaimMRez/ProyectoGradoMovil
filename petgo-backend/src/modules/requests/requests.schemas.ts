@@ -206,3 +206,19 @@ export const crearSolicitudSchema = z.object({
 export type CrearSolicitud = z.infer<typeof crearSolicitudSchema>;
 
 export const idSolicitudSchema = z.object({ id: z.uuid() });
+
+/**
+ * El código de entrega que teclea el cuidador.
+ *
+ * Exactamente cuatro dígitos: no es una contraseña que admita variaciones, es
+ * un número de cuatro cifras, y rechazar aquí lo que no puede ser correcto
+ * ahorra gastar un intento del tope por un dedo mal puesto.
+ */
+export const codigoEntregaSchema = z.object({
+  codigo: z
+    .string()
+    .trim()
+    .regex(/^\d{4}$/, 'El código son cuatro dígitos'),
+});
+
+export type CodigoEntrega = z.infer<typeof codigoEntregaSchema>;

@@ -34,6 +34,9 @@ const ICONO_POR_TIPO: Record<Notificacion['tipo'], NombreIcono> = {
   iniciado: 'directions_walk',
   aceptado: 'how_to_reg',
   cancelada: 'cancel',
+  // El código de entrega y el aviso de que se bloqueó. Un apretón de manos:
+  // es lo que la notificación está pidiendo que ocurra en la puerta.
+  entrega: 'handshake',
 };
 
 function TarjetaNotificacion({

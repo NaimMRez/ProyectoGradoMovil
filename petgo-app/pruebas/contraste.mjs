@@ -291,6 +291,29 @@ for (const k of ['seleccion', 'pildora'])
   ok(`superficie.${k}`, val('superficie', k), TARJETA, SUP_MIN);
 ok('ambar.fondo', val('ambar', 'fondo'), TARJETA, SUP_MIN);
 
+console.log('── TARJETA DEL CÓDIGO DE ENTREGA ──');
+// Vive en dos sitios con fondos distintos —lima diluida en el chat y en el
+// seguimiento, ámbar cuando el código se bloquea—, así que cada tinta se mide
+// sobre el fondo en el que de verdad aparece.
+const DESTACADA = val('superficie', 'destacada');
+ok('título sobre la lima diluida', val('texto', 'fuerte'), DESTACADA, TEXTO_MIN);
+ok('la línea de apoyo', val('texto', 'secundario'), DESTACADA, TEXTO_MIN);
+// El apretón de manos es un icono, no texto: le basta el 3:1 de control.
+ok('el icono del apretón', val('verde', 'texto'), DESTACADA, 3);
+// Los cuatro dígitos van en su propio recuadro blanco, y son lo único que esta
+// tarjeta existe para que se lea.
+ok('los cuatro dígitos', val('verde', 'texto'), TARJETA, TEXTO_MIN);
+ok('el recuadro blanco sobre la lima', TARJETA, DESTACADA, SUP_MIN);
+// La casilla del cuidador: lo que teclea y el "0000" de guía.
+ok('el código tecleado', val('texto', 'principal'), TARJETA, TEXTO_MIN);
+ok('el 0000 de guía', val('texto', 'atenuado'), TARJETA, 3);
+ok('el borde de la casilla sobre la lima', val('borde', 'input'), DESTACADA, 1.04);
+// Y el estado bloqueado, que es el único que cambia de fondo.
+const AMBAR = val('ambar', 'fondo');
+ok('título del bloqueo', val('ambar', 'titulo'), AMBAR, TEXTO_MIN);
+ok('cuerpo del bloqueo', val('ambar', 'cuerpo'), AMBAR, TEXTO_MIN);
+ok('icono del bloqueo', val('ambar', 'icono'), AMBAR, 3);
+
 console.log('── SUPERFICIES CONTRA EL FONDO DE LA APP ──');
 for (const k of ['apagada', 'hundida', 'lienzo', 'seleccion', 'pildora', 'aviso', 'destacada', 'estadistica'])
   ok(`superficie.${k}`, val('superficie', k), FONDO, SUP_MIN);

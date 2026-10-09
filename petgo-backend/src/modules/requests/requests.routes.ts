@@ -3,10 +3,12 @@ import { asincrono } from '../../lib/errores.js';
 import { exigirSesion, sesionDe } from '../../middleware/auth.js';
 import { consultaDe, paramDe, validar } from '../../middleware/validar.js';
 import {
+  codigoEntregaSchema,
   crearSolicitudSchema,
   filtrosCercanasSchema,
   idSolicitudSchema,
   listaSolicitudesSchema,
+  type CodigoEntrega,
   type CrearSolicitud,
   type FiltroLista,
   type FiltrosCercanas,
@@ -87,6 +89,32 @@ rutasSolicitudes.post(
   asincrono(async (req, res) => {
     const { usuarioId } = sesionDe(req);
     res.json(await servicio.avanzarEstado(paramDe(req, 'id'), usuarioId));
+  }),
+);
+
+/**
+ * El único camino a `proceso`: el código de cuatro dígitos del dueño.
+ *
+ * Es el primer traspaso del perro. El cuidador ya no puede declararlo solo.
+ */
+rutasSolicitudes.post(
+  '/:id/handover',
+  validar(idSolicitudSchema, 'params'),
+  validar(codigoEntregaSchema, 'body'),
+  asincrono(async (req, res) => {
+    const { usuarioId } = sesionDe(req);
+    const { codigo } = req.body as CodigoEntrega;
+    res.json(await servicio.entregarConCodigo(paramDe(req, 'id'), usuarioId, codigo));
+  }),
+);
+
+/** El respaldo del dueño, sólo cuando el código ya se agotó. */
+rutasSolicitudes.post(
+  '/:id/handover/confirm',
+  validar(idSolicitudSchema, 'params'),
+  asincrono(async (req, res) => {
+    const { usuarioId } = sesionDe(req);
+    res.json(await servicio.confirmarEntrega(paramDe(req, 'id'), usuarioId));
   }),
 );
 

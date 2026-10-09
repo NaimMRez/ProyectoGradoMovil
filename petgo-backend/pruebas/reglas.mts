@@ -21,12 +21,17 @@ import {
   tramoDuracion,
 } from '../src/modules/requests/requests.schemas.js';
 import {
+  INTENTOS_ENTREGA_MAX,
   SECUENCIA,
+  codigoAgotado,
+  entregaPendiente,
   esTerminal,
   exigirParticipante,
   exigirPuedeAceptarInteresado,
   exigirPuedeCancelar,
   exigirPuedeConfirmar,
+  exigirPuedeConfirmarEntrega,
+  exigirPuedeEntregar,
   exigirPuedeManifestarInteres,
   papelEn,
   resolverAccionCuidador,
@@ -34,6 +39,7 @@ import {
   tieneConversacion,
   type SolicitudParaReglas,
 } from '../src/domain/status.js';
+import { codigoEntrega, coincideCodigo } from '../src/lib/codigos.js';
 import {
   bolivianos,
   conUnidadEdad,
@@ -72,6 +78,7 @@ const sol = (over: Partial<SolicitudParaReglas> = {}): SolicitudParaReglas => ({
   awaitingConfirmation: false,
   duenoId: DUENO,
   cuidadorId: null,
+  intentosEntrega: 0,
   ...over,
 });
 
@@ -97,7 +104,7 @@ prueba('regla 1 · la secuencia y los estados terminales', () => {
   assert.deepEqual(SECUENCIA, [
     'publicada',
     'aceptada',
-    'programada',
+    'enCamino',
     'proceso',
     'finalizada',
   ]);
@@ -115,21 +122,29 @@ prueba('el papel se deriva de la fila, no del rol del token', () => {
   assert.equal(papelEn(s, EXTRANO), null);
 });
 
-prueba('regla 2 · el cuidador avanza hasta proceso', () => {
-  for (const [desde, hasta] of [
-    [EstadoServicio.publicada, EstadoServicio.aceptada],
-    [EstadoServicio.aceptada, EstadoServicio.programada],
-    [EstadoServicio.programada, EstadoServicio.proceso],
-  ] as const) {
-    const accion = resolverAccionCuidador(
-      sol({ estado: desde, cuidadorId: CUIDADOR }),
-      CUIDADOR,
-    );
-    assert.deepEqual(accion, { tipo: 'avanzar', siguiente: hasta });
-  }
+prueba('regla 2 · el único avance unilateral es aceptada → enCamino', () => {
+  const accion = resolverAccionCuidador(
+    sol({ estado: EstadoServicio.aceptada, cuidadorId: CUIDADOR }),
+    CUIDADOR,
+  );
+  assert.deepEqual(accion, { tipo: 'avanzar', siguiente: EstadoServicio.enCamino });
 });
 
-prueba('regla 2 · en proceso la acción marca el fin del paseo, no avanza', () => {
+prueba('regla 3 · desde enCamino el botón no avanza: pide el código', () => {
+  // Esto era el agujero del flujo. El cuidador pulsaba y declaraba por su
+  // cuenta que ya tenía el perro en la mano.
+  lanza(
+    () =>
+      resolverAccionCuidador(
+        sol({ estado: EstadoServicio.enCamino, cuidadorId: CUIDADOR }),
+        CUIDADOR,
+      ),
+    409,
+    'código de cuatro dígitos',
+  );
+});
+
+prueba('regla 4 · en proceso la acción marca el fin del paseo, no avanza', () => {
   const accion = resolverAccionCuidador(
     sol({ estado: EstadoServicio.proceso, cuidadorId: CUIDADOR }),
     CUIDADOR,
@@ -137,7 +152,7 @@ prueba('regla 2 · en proceso la acción marca el fin del paseo, no avanza', () 
   assert.deepEqual(accion, { tipo: 'terminarPaseo' });
 });
 
-prueba('regla 3 · el cuidador nunca alcanza finalizada avanzando', () => {
+prueba('regla 5 · el cuidador nunca alcanza finalizada avanzando', () => {
   // El único camino a `finalizada` es POST /confirm, del dueño. Desde `proceso`
   // la acción del cuidador es terminar el paseo, no cerrar el servicio.
   const accion = resolverAccionCuidador(
@@ -147,7 +162,7 @@ prueba('regla 3 · el cuidador nunca alcanza finalizada avanzando', () => {
   assert.notEqual(accion.tipo, 'avanzar');
 });
 
-prueba('regla 5 · con awaitingConfirmation el cuidador queda bloqueado', () => {
+prueba('regla 7 · con awaitingConfirmation el cuidador queda bloqueado', () => {
   lanza(
     () =>
       resolverAccionCuidador(
@@ -181,7 +196,7 @@ prueba('un servicio finalizado no se puede avanzar', () => {
   );
 });
 
-prueba('regla 3 · sólo el dueño confirma, y sólo tras el fin del paseo', () => {
+prueba('regla 5 · sólo el dueño confirma, y sólo tras el fin del paseo', () => {
   const esperando = sol({
     estado: EstadoServicio.proceso,
     cuidadorId: CUIDADOR,
@@ -217,11 +232,11 @@ prueba('regla 3 · sólo el dueño confirma, y sólo tras el fin del paseo', () 
   );
 });
 
-prueba('regla 4 · ambas partes cancelan antes de un estado terminal', () => {
+prueba('regla 6 · ambas partes cancelan antes de un estado terminal', () => {
   for (const estado of [
     EstadoServicio.publicada,
     EstadoServicio.aceptada,
-    EstadoServicio.programada,
+    EstadoServicio.enCamino,
     EstadoServicio.proceso,
   ]) {
     const s = sol({ estado, cuidadorId: CUIDADOR });
@@ -241,6 +256,118 @@ prueba('regla 4 · ambas partes cancelan antes de un estado terminal', () => {
     409,
     'ya está finalizado',
   );
+});
+
+// ── El traspaso del perro ───────────────────────────────────────────────────
+
+prueba('hay entrega pendiente sólo con cuidador y el perro en casa', () => {
+  for (const estado of [EstadoServicio.aceptada, EstadoServicio.enCamino]) {
+    assert.equal(entregaPendiente(sol({ estado, cuidadorId: CUIDADOR })), true);
+    // Sin cuidador no hay a quién entregarle nada.
+    assert.equal(entregaPendiente(sol({ estado })), false);
+  }
+
+  for (const estado of [
+    EstadoServicio.publicada,
+    EstadoServicio.proceso,
+    EstadoServicio.finalizada,
+    EstadoServicio.cancelada,
+    EstadoServicio.vencida,
+  ]) {
+    assert.equal(entregaPendiente(sol({ estado, cuidadorId: CUIDADOR })), false);
+  }
+});
+
+prueba('regla 3 · el cuidador asignado puede intentar el código desde los dos estados', () => {
+  for (const estado of [EstadoServicio.aceptada, EstadoServicio.enCamino]) {
+    // `enCamino` es opcional: quien aparece en la puerta sin avisar entrega igual.
+    exigirPuedeEntregar(sol({ estado, cuidadorId: CUIDADOR }), CUIDADOR);
+  }
+
+  const s = sol({ estado: EstadoServicio.enCamino, cuidadorId: CUIDADOR });
+  lanza(() => exigirPuedeEntregar(s, DUENO), 403, 'sólo el cuidador');
+  lanza(() => exigirPuedeEntregar(s, EXTRANO), 403, 'sólo el cuidador');
+
+  lanza(
+    () =>
+      exigirPuedeEntregar(
+        sol({ estado: EstadoServicio.proceso, cuidadorId: CUIDADOR }),
+        CUIDADOR,
+      ),
+    409,
+    'ya está en marcha',
+  );
+  lanza(
+    () =>
+      exigirPuedeEntregar(
+        sol({ estado: EstadoServicio.finalizada, cuidadorId: CUIDADOR }),
+        CUIDADOR,
+      ),
+    409,
+    'ya terminó',
+  );
+});
+
+prueba('regla 8 · al agotarse los intentos el código deja de servir', () => {
+  const casi = sol({
+    estado: EstadoServicio.enCamino,
+    cuidadorId: CUIDADOR,
+    intentosEntrega: INTENTOS_ENTREGA_MAX - 1,
+  });
+  // Con un intento de margen todavía se puede probar.
+  assert.equal(codigoAgotado(casi), false);
+  exigirPuedeEntregar(casi, CUIDADOR);
+
+  const agotado = sol({
+    estado: EstadoServicio.enCamino,
+    cuidadorId: CUIDADOR,
+    intentosEntrega: INTENTOS_ENTREGA_MAX,
+  });
+  assert.equal(codigoAgotado(agotado), true);
+  lanza(() => exigirPuedeEntregar(agotado, CUIDADOR), 409, 'quedó bloqueado');
+});
+
+prueba('regla 8 · el respaldo del dueño está cerrado hasta que el código muera', () => {
+  // Si estuviera abierto desde el principio, el código sobraría: bastaría con
+  // pedirle al dueño que pulse y la prueba de presencia se perdería.
+  lanza(
+    () =>
+      exigirPuedeConfirmarEntrega(
+        sol({ estado: EstadoServicio.enCamino, cuidadorId: CUIDADOR }),
+        DUENO,
+      ),
+    409,
+    'dale tu código',
+  );
+
+  const agotado = sol({
+    estado: EstadoServicio.enCamino,
+    cuidadorId: CUIDADOR,
+    intentosEntrega: INTENTOS_ENTREGA_MAX,
+  });
+
+  // Ahí sí, y sólo el dueño.
+  exigirPuedeConfirmarEntrega(agotado, DUENO);
+  lanza(() => exigirPuedeConfirmarEntrega(agotado, CUIDADOR), 403, 'sólo el dueño');
+  lanza(() => exigirPuedeConfirmarEntrega(agotado, EXTRANO), 403, 'sólo el dueño');
+});
+
+prueba('el código son cuatro dígitos, ceros a la izquierda incluidos', () => {
+  for (let i = 0; i < 200; i += 1) {
+    assert.match(codigoEntrega(), /^\d{4}$/);
+  }
+});
+
+prueba('el código compara ignorando los espacios de alrededor', () => {
+  assert.equal(coincideCodigo('4821', '4821'), true);
+  assert.equal(coincideCodigo('4821', ' 4821 '), true);
+  assert.equal(coincideCodigo('0042', '0042'), true);
+  // "42" no es "0042": los cuatro dígitos son parte del código.
+  assert.equal(coincideCodigo('0042', '42'), false);
+  assert.equal(coincideCodigo('4821', '4822'), false);
+  // Sin código guardado nada coincide, ni la cadena vacía.
+  assert.equal(coincideCodigo(null, ''), false);
+  assert.equal(coincideCodigo(null, '0000'), false);
 });
 
 prueba('el interés sólo cabe en una solicitud publicada, libre y ajena', () => {

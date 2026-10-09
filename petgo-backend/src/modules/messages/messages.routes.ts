@@ -6,6 +6,7 @@ import { prisma } from '../../lib/prisma.js';
 import { asincrono, errorNoEncontrado, errorProhibido } from '../../lib/errores.js';
 import { fechaHora, hora, horaODia } from '../../lib/fechas.js';
 import { bolivianos, codigoSolicitud, duracion, unirNombres } from '../../lib/texto.js';
+import { codigoAgotado, entregaPendiente } from '../../domain/status.js';
 import { ETIQUETA_ESTADO } from '../requests/requests.serializer.js';
 import { exigirSesion, sesionDe } from '../../middleware/auth.js';
 import { paramDe, validar } from '../../middleware/validar.js';
@@ -62,6 +63,9 @@ type FilaHilo = {
     duenoId: string;
     cuidadorId: string | null;
     estado: EstadoServicio;
+    awaitingConfirmation: boolean;
+    codigoEntrega: string | null;
+    intentosEntrega: number;
     fechaHora: Date;
     duracionMin: number;
     pagoBs: number;
@@ -139,6 +143,26 @@ function serializarConversacion(
       papel === Rol.dueno &&
       solicitud.estado === EstadoServicio.publicada &&
       !solicitud.cuidadorId,
+
+    /**
+     * El traspaso del perro, para la tarjeta fija del chat.
+     *
+     * **Sólo en el hilo del cuidador elegido.** Si tres se ofrecieron hay tres
+     * hilos y la solicitud ya tiene cuidador en los tres, así que preguntarle
+     * sólo al estado le sacaría la tarjeta también a los dos descartados — y al
+     * dueño, el código, en una conversación que no es la del paseo.
+     */
+    entrega:
+      solicitud.cuidadorId === fila.cuidadorId && entregaPendiente(solicitud)
+        ? {
+            // Igual que en el serializador de solicitudes: el código nunca va
+            // al lado del cuidador.
+            codigo: papel === Rol.dueno ? solicitud.codigoEntrega : null,
+            intentosFallidos: solicitud.intentosEntrega,
+            agotado: codigoAgotado(solicitud),
+            puedeConfirmarDueno: papel === Rol.dueno && codigoAgotado(solicitud),
+          }
+        : null,
   };
 }
 

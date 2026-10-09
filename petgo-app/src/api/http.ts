@@ -314,6 +314,26 @@ export function avanzarEstado(
 }
 
 /** El único camino a `finalizada`, y sólo el dueño puede recorrerlo. */
+/** El código del dueño: el único camino a `proceso`. */
+export function entregarConCodigo(
+  solicitudId: string,
+  codigo: string,
+): Promise<{ solicitud: Solicitud; toast: string }> {
+  return pedir<Sobre<Solicitud>>('POST', `/requests/${solicitudId}/handover`, {
+    codigo,
+  }).then((r) => ({ solicitud: r.datos, toast: r.toast }));
+}
+
+/** El respaldo del dueño, cuando el código ya se agotó. */
+export function confirmarEntrega(
+  solicitudId: string,
+): Promise<{ solicitud: Solicitud; toast: string }> {
+  return pedir<Sobre<Solicitud>>(
+    'POST',
+    `/requests/${solicitudId}/handover/confirm`,
+  ).then((r) => ({ solicitud: r.datos, toast: r.toast }));
+}
+
 export function confirmarFinalizacion(
   solicitudId: string,
 ): Promise<{ solicitud: Solicitud; toast: string }> {

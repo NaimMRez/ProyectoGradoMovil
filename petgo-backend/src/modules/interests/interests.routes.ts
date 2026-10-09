@@ -1,8 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { EstadoServicio, TipoNotificacion } from '../../generated/prisma/enums.js';
+import { EstadoServicio, Rol, TipoNotificacion } from '../../generated/prisma/enums.js';
 import { prisma } from '../../lib/prisma.js';
 import { asincrono, errorConflicto, errorNoEncontrado } from '../../lib/errores.js';
+import { codigoEntrega } from '../../lib/codigos.js';
 import {
   codigoSolicitud,
   distanciaLarga,
@@ -201,7 +202,15 @@ rutasIntereses.post(
   }),
 );
 
-/** El dueño elige. La solicitud pasa a `aceptada` y deja de estar publicada. */
+/**
+ * El dueño elige. La solicitud pasa a `aceptada` y deja de estar publicada.
+ *
+ * **Aquí nace el código de entrega.** Se genera al aceptar y no al salir el
+ * cuidador de casa, por una razón práctica: así existe desde el primer momento
+ * en que hay dos partes, y el dueño lo encuentra en su pantalla aunque abra la
+ * app tarde. Un código que se creara al marcar "voy en camino" dependería de
+ * que el cuidador se acordara de pulsar ese botón.
+ */
 rutasIntereses.post(
   '/:id/interests/:interesId/accept',
   validar(z.object({ id: z.uuid(), interesId: z.uuid() }), 'params'),
@@ -230,6 +239,8 @@ rutasIntereses.post(
         data: {
           cuidadorId: interes.cuidadorId,
           estado: EstadoServicio.aceptada,
+          codigoEntrega: codigoEntrega(),
+          intentosEntrega: 0,
           eventos: { create: { estado: EstadoServicio.aceptada } },
         },
         include: INCLUIR_SOLICITUD,
@@ -237,12 +248,15 @@ rutasIntereses.post(
 
       const nombres = unirNombres(solicitud.mascotas.map((p) => p.mascota.nombre));
 
+      // Al cuidador se le dice dónde y cuándo, y que le van a pedir un código
+      // — pero **no cuál**. Que el código no viaje nunca a su lado es lo que
+      // hace que teclearlo pruebe algo.
       await tx.notificacion.create({
         data: {
           usuarioId: interes.cuidadorId,
           tipo: TipoNotificacion.aceptado,
           titulo: `Te asignaron el paseo de ${nombres}`,
-          cuerpo: `Solicitud ${codigoSolicitud(solicitud.codigo)} · ${fechaHora(solicitud.fechaHora)} en ${solicitud.direccion}.`,
+          cuerpo: `Solicitud ${codigoSolicitud(solicitud.codigo)} · ${fechaHora(solicitud.fechaHora)} en ${solicitud.direccion}. El dueño te dará un código de 4 dígitos para empezar.`,
           solicitudId,
         },
       });
@@ -260,8 +274,13 @@ rutasIntereses.post(
     emitirA([usuarioId, interes.cuidadorId], { tipo: 'solicitud', solicitudId });
 
     res.json({
-      datos: serializarSolicitud(actualizada),
-      toast: `Aceptaste a ${primerNombre(interes.cuidador.nombre)}`,
+      datos: serializarSolicitud(actualizada, { papel: Rol.dueno }),
+      // El código va en el toast además de en la tarjeta: es el momento en que
+      // el dueño se entera de que existe, y enterarse después, con el cuidador
+      // ya en la puerta, es tarde.
+      toast: actualizada.codigoEntrega
+        ? `Aceptaste a ${primerNombre(interes.cuidador.nombre)} · tu código de entrega es ${actualizada.codigoEntrega}`
+        : `Aceptaste a ${primerNombre(interes.cuidador.nombre)}`,
     });
   }),
 );

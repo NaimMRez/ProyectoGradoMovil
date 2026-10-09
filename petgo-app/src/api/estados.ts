@@ -1,4 +1,4 @@
-import type { EstadoServicio, Rol, Solicitud } from './tipos';
+import type { Entrega, EstadoServicio, Rol, Solicitud } from './tipos';
 
 /**
  * Reglas de estado del servicio.
@@ -9,25 +9,32 @@ import type { EstadoServicio, Rol, Solicitud } from './tipos';
  * transición que el backend vaya a rechazar, pero tampoco es la que la
  * autoriza — si los dos discrepan, manda el servidor.
  *
- * 1. `publicada → aceptada → programada → proceso → finalizada`.
+ * El estado sigue **la custodia del perro**, no el papeleo: cambia de manos dos
+ * veces, y ésos son los dos únicos puntos donde hacen falta los dos.
+ *
+ * 1. `publicada → aceptada → enCamino → proceso → finalizada`.
  *    `cancelada` es terminal y alcanzable desde cualquier punto.
  *    `vencida` también, y no la provoca nadie: la pone el barrido del servidor
  *    cuando llega la hora del paseo y la solicitud sigue publicada.
- * 2. El **cuidador** avanza hasta `proceso`. Desde ahí marca el fin del paseo,
- *    lo que **no** finaliza el servicio: activa `awaitingConfirmation` y deja
- *    el estado en `proceso`.
- * 3. **Sólo el dueño** cierra el servicio como `finalizada`.
- * 4. **Ambas partes** pueden cancelar antes de un estado terminal.
- * 5. Mientras `awaitingConfirmation` esté activo, el cuidador no avanza más.
+ * 2. El cuidador pasa de `aceptada` a `enCamino` él solo. Es el único avance
+ *    unilateral que queda, y lo es porque sólo informa.
+ * 3. **`→ proceso` no se alcanza con un botón: hace falta el código de cuatro
+ *    dígitos del dueño.** Es el primer traspaso.
+ * 4. Desde `proceso` el cuidador marca el fin del paseo, lo que **no** finaliza
+ *    el servicio: activa `awaitingConfirmation` y deja el estado en `proceso`.
+ * 5. **Sólo el dueño** cierra el servicio como `finalizada`. Es el segundo.
+ * 6. **Ambas partes** pueden cancelar antes de un estado terminal.
+ * 7. Mientras `awaitingConfirmation` esté activo, el cuidador no avanza más.
+ * 8. Agotados los intentos del código, la entrega sólo la confirma el dueño.
  *
- * La bandera existe precisamente para separar "el cuidador terminó" de "el
- * dueño cerró". Sin ella la regla 2 no se puede expresar.
+ * La bandera de la regla 4 existe precisamente para separar "el cuidador
+ * terminó" de "el dueño cerró". Sin ella la regla no se puede expresar.
  */
 
 export const SECUENCIA: readonly EstadoServicio[] = [
   'publicada',
   'aceptada',
-  'programada',
+  'enCamino',
   'proceso',
   'finalizada',
 ];
@@ -50,18 +57,21 @@ export function siguienteEstado(estado: EstadoServicio): EstadoServicio | null {
 }
 
 /**
- * ¿Puede el cuidador avanzar el estado?
+ * ¿Puede el cuidador avanzar el estado con un botón?
  *
- * Sólo hasta `proceso`, y sólo si no está esperando la confirmación del dueño.
- * En `proceso` el botón existe pero no avanza el estado: marca el fin del
- * paseo (ver `marcaFinDePaseo`).
+ * Sólo en dos sitios: en `aceptada`, para decir que va en camino, y en
+ * `proceso`, donde el botón no avanza nada sino que marca el fin del paseo
+ * (ver `marcaFinDePaseo`).
+ *
+ * **Desde `enCamino` no hay botón**: ahí el paso siguiente es el traspaso del
+ * perro, y eso lo abre el código del dueño. Antes sí lo había, y era el agujero
+ * del flujo — el cuidador declaraba por su cuenta que ya tenía el perro.
  */
 export function cuidadorPuedeAvanzar(solicitud: Solicitud): boolean {
   if (esTerminal(solicitud.estado)) return false;
   if (solicitud.awaitingConfirmation) return false;
   if (!solicitud.cuidadorId) return false;
-  return SECUENCIA.indexOf(solicitud.estado) < SECUENCIA.indexOf('proceso') ||
-    solicitud.estado === 'proceso';
+  return solicitud.estado === 'aceptada' || solicitud.estado === 'proceso';
 }
 
 /** En `proceso`, la acción del cuidador es terminar, no avanzar. */
@@ -72,6 +82,22 @@ export function marcaFinDePaseo(solicitud: Solicitud): boolean {
 /** Texto del botón secundario del seguimiento, para el cuidador. */
 export function etiquetaAccionCuidador(solicitud: Solicitud): string {
   return marcaFinDePaseo(solicitud) ? 'Marcar como terminado' : 'Actualizar estado';
+}
+
+/**
+ * El cuidador tiene que teclear el código para empezar el paseo.
+ *
+ * Se mira el bloque `entrega` y no el estado: es el servidor el que decide si
+ * hay algo que entregar, y en el hilo de un cuidador descartado ese bloque no
+ * viene aunque la solicitud esté aceptada.
+ */
+export function cuidadorDebeEntregar(entrega: Entrega | null): boolean {
+  return entrega !== null && !entrega.agotado;
+}
+
+/** Al dueño le toca dictar el código, mientras le quede vida. */
+export function duenoDictaCodigo(entrega: Entrega | null): boolean {
+  return entrega !== null && entrega.codigo !== null && !entrega.agotado;
 }
 
 /** Sólo el dueño cierra, y sólo cuando el cuidador ya marcó el fin. */

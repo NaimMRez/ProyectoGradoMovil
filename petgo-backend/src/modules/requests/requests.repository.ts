@@ -164,6 +164,10 @@ export function buscarParaReglas(id: string) {
       duenoId: true,
       cuidadorId: true,
       codigo: true,
+      // El código de entrega y sus intentos: las reglas del traspaso dependen
+      // de los dos, y el servicio compara el código sin volver a consultar.
+      codigoEntrega: true,
+      intentosEntrega: true,
     },
   });
 }

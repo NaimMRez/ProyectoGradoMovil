@@ -1,4 +1,5 @@
-import { EstadoServicio } from '../../generated/prisma/enums.js';
+import { EstadoServicio, Rol } from '../../generated/prisma/enums.js';
+import { codigoAgotado, entregaPendiente } from '../../domain/status.js';
 import { serializarUsuario } from '../auth/auth.routes.js';
 import { diaRelativo, faltaPara, fechaHora, hora } from '../../lib/fechas.js';
 import {
@@ -29,7 +30,7 @@ import {
 export const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
   publicada: 'Publicada',
   aceptada: 'Aceptada',
-  programada: 'Programada',
+  enCamino: 'En camino',
   proceso: 'En proceso',
   finalizada: 'Finalizada',
   cancelada: 'Cancelada',
@@ -42,7 +43,7 @@ export const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
 const PASOS = [
   { clave: EstadoServicio.publicada, etiqueta: 'Solicitud publicada', icono: 'campaign' },
   { clave: EstadoServicio.aceptada, etiqueta: 'Solicitud aceptada', icono: 'how_to_reg' },
-  { clave: EstadoServicio.programada, etiqueta: 'Servicio programado', icono: 'event_available' },
+  { clave: EstadoServicio.enCamino, etiqueta: 'Cuidador en camino', icono: 'near_me' },
   { clave: EstadoServicio.proceso, etiqueta: 'Servicio en proceso', icono: 'directions_walk' },
   { clave: EstadoServicio.finalizada, etiqueta: 'Servicio finalizado', icono: 'flag' },
 ] as const;
@@ -62,6 +63,7 @@ type EventoFila = { estado: EstadoServicio; creadoEn: Date };
 function construirHitos(
   estado: EstadoServicio,
   awaitingConfirmation: boolean,
+  faltaEntregar: boolean,
   eventos: readonly EventoFila[],
   ahora: Date,
 ): Hito[] {
@@ -91,14 +93,16 @@ function construirHitos(
       fase = 'pendiente';
     }
 
-    // El paso final se queda esperando mientras la bandera esté activa: el
-    // cuidador terminó, pero sólo el dueño cierra el servicio.
+    // Los dos pasos que dependen del otro dicen a qué esperan, en vez de un
+    // "Pendiente" que no distingue "todavía no toca" de "te toca a ti".
     const detalle =
-      paso.clave === EstadoServicio.finalizada && awaitingConfirmation
-        ? 'Esperando confirmación del dueño'
-        : cuando
-          ? fechaHora(cuando, ahora)
-          : 'Pendiente';
+      paso.clave === EstadoServicio.proceso && faltaEntregar
+        ? 'Falta el código del dueño'
+        : paso.clave === EstadoServicio.finalizada && awaitingConfirmation
+          ? 'Esperando confirmación del dueño'
+          : cuando
+            ? fechaHora(cuando, ahora)
+            : 'Pendiente';
 
     return {
       clave: paso.clave,
@@ -148,6 +152,8 @@ export type SolicitudFila = {
   codigo: number;
   estado: EstadoServicio;
   awaitingConfirmation: boolean;
+  codigoEntrega: string | null;
+  intentosEntrega: number;
   duenoId: string;
   cuidadorId: string | null;
   fechaHora: Date;
@@ -190,6 +196,16 @@ export type OpcionesSolicitud = {
    * hilo colgaba de ella; ahora cuelga del interés y hay que decir cuál.
    */
   hiloId?: string | null;
+  /**
+   * El papel de quien está mirando, cuando se sabe.
+   *
+   * Existe por una sola razón: **el código de entrega sólo puede viajar al
+   * dueño.** Un código que el servidor le manda al cuidador no prueba nada —
+   * sería como mandarle la respuesta con el examen. Sin este dato el código no
+   * sale, que es el valor por defecto correcto: el que se olvide de pasarlo se
+   * queda sin código, no con una fuga.
+   */
+  papel?: Rol | null;
 };
 
 export function serializarSolicitud(fila: SolicitudFila, opciones: OpcionesSolicitud = {}) {
@@ -214,6 +230,33 @@ export function serializarSolicitud(fila: SolicitudFila, opciones: OpcionesSolic
     miInteresId: opciones.miInteresId ?? null,
     hiloId: opciones.hiloId ?? null,
     awaitingConfirmation: fila.awaitingConfirmation,
+
+    /**
+     * El traspaso del perro, o `null` si no hay ninguno pendiente.
+     *
+     * Va como bloque y no como cuatro campos sueltos porque los cuatro sólo
+     * tienen sentido juntos: que exista el bloque ya dice que hay algo que
+     * entregar, y es lo que decide si la app pinta la tarjeta.
+     */
+    entrega: entregaPendiente(fila)
+      ? {
+          // Sólo al dueño. Ésta es la mitad del mecanismo: si el cuidador
+          // recibiera el código, teclearlo no probaría que estuvo en la puerta.
+          codigo: opciones.papel === Rol.dueno ? fila.codigoEntrega : null,
+          intentosFallidos: fila.intentosEntrega,
+          agotado: codigoAgotado(fila),
+          /**
+           * El respaldo del dueño, cerrado hasta que el código se agote.
+           *
+           * Si estuviera abierto desde el principio el código sobraría: a la
+           * semana los cuidadores pedirían "dale nomás" por el chat y la
+           * prueba de presencia sería un trámite. Abierto sólo tras los
+           * fallos, es lo que salva la entrega sin batería o sin señal.
+           */
+          puedeConfirmarDueno:
+            opciones.papel === Rol.dueno && codigoAgotado(fila),
+        }
+      : null,
 
     duenoId: fila.duenoId,
     /**
@@ -269,6 +312,7 @@ export function serializarSolicitud(fila: SolicitudFila, opciones: OpcionesSolic
     hitos: construirHitos(
       fila.estado,
       fila.awaitingConfirmation,
+      entregaPendiente(fila),
       fila.eventos ?? [],
       ahora,
     ),

@@ -7,6 +7,7 @@ import {
   TipoNotificacion,
 } from '../src/generated/prisma/enums.js';
 import { prisma } from '../src/lib/prisma.js';
+import { codigoEntrega } from '../src/lib/codigos.js';
 
 /**
  * Datos de demostración.
@@ -278,6 +279,15 @@ async function sembrar() {
         notas: datos.notas ?? '',
         estado: datos.estado,
         awaitingConfirmation: datos.awaitingConfirmation ?? false,
+        // El código se deduce del estado en vez de pasarse a mano, para que el
+        // seed no pueda contradecir al servidor: existe exactamente cuando hay
+        // cuidador y el perro sigue en casa, que es la regla de verdad.
+        codigoEntrega:
+          datos.cuidadorId &&
+          (datos.estado === EstadoServicio.aceptada ||
+            datos.estado === EstadoServicio.enCamino)
+            ? codigoEntrega()
+            : null,
         mascotas: { create: datos.mascotaIds.map((mascotaId) => ({ mascotaId })) },
         eventos: {
           create: datos.eventos.map((e) => ({
@@ -310,7 +320,7 @@ async function sembrar() {
     eventos: [
       { estado: EstadoServicio.publicada, haceMin: 520 },
       { estado: EstadoServicio.aceptada, haceMin: 412 },
-      { estado: EstadoServicio.programada, haceMin: 60 },
+      { estado: EstadoServicio.enCamino, haceMin: 60 },
       { estado: EstadoServicio.proceso, haceMin: 42 },
     ],
   });
@@ -370,7 +380,7 @@ async function sembrar() {
     eventos: [
       { estado: EstadoServicio.publicada, haceMin: 4_500 },
       { estado: EstadoServicio.aceptada, haceMin: 4_466 },
-      { estado: EstadoServicio.programada, haceMin: 4_420 },
+      { estado: EstadoServicio.enCamino, haceMin: 4_420 },
       { estado: EstadoServicio.proceso, haceMin: 4_388 },
       { estado: EstadoServicio.finalizada, haceMin: 4_354 },
     ],

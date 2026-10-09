@@ -101,6 +101,31 @@ export type Mascota = {
   resumenEtiqueta: string;
 };
 
+/**
+ * El traspaso del perro, cuando hay uno pendiente.
+ *
+ * Nulo cuando no hay nada que entregar: antes de que el dueño elija cuidador, y
+ * una vez que el paseo arrancó. Que el bloque exista **es** la señal de que la
+ * app tiene que pintar la tarjeta del código; no hace falta deducirlo del
+ * estado.
+ */
+export type Entrega = {
+  /**
+   * Los cuatro dígitos, **sólo si quien pregunta es el dueño**.
+   *
+   * Al cuidador le llega `null` y eso no es una omisión: es la mitad del
+   * mecanismo. Un código que viajara a su teléfono no probaría que estuvo en
+   * la puerta, y teclearlo no demostraría nada.
+   */
+  codigo: string | null;
+  /** Cuántas veces se falló. Lo que sostiene el tope. */
+  intentosFallidos: number;
+  /** Se gastaron los intentos: el código ya no sirve. */
+  agotado: boolean;
+  /** El respaldo del dueño, que sólo se abre cuando el código muere. */
+  puedeConfirmarDueno: boolean;
+};
+
 /** Una entrada del timeline de seguimiento. */
 export type Hito = {
   clave: string;
@@ -133,6 +158,8 @@ export type Solicitud = {
    * servicio. Mientras esté activa, el cuidador no puede avanzar más.
    */
   awaitingConfirmation: boolean;
+  /** El primer traspaso del perro, o `null` si no hay ninguno pendiente. */
+  entrega: Entrega | null;
 
   duenoId: string;
   cuidadorId: string | null;
@@ -254,6 +281,13 @@ export type Conversacion = {
   /** Si quien mira puede cerrar el trato desde aquí. Sólo el dueño, y sólo
    *  mientras la solicitud siga publicada y libre. */
   puedeAceptar: boolean;
+  /**
+   * El traspaso, para la tarjeta fija del chat.
+   *
+   * Sólo viene en **el hilo del cuidador elegido**. Si tres se ofrecieron hay
+   * tres hilos, y los dos descartados no tienen ningún perro que recibir.
+   */
+  entrega: Entrega | null;
 };
 
 /** Filtros del cuidador. Viajan al backend; no se aplican en el cliente. */
