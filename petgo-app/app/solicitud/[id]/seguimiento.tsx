@@ -25,7 +25,6 @@ import {
   etiquetaAccionCuidador,
   puedeCancelar,
 } from '../../../src/api/estados';
-import { USUARIOS } from '../../../src/api/mock/datos';
 import type { Hito } from '../../../src/api/tipos';
 import { useUsuario } from '../../../src/estado/sesion';
 import { ambar, borde, intencion, superficie, texto, verde } from '../../../src/theme/colors';
@@ -145,13 +144,16 @@ export default function Seguimiento() {
     );
   }
 
-  const contraparteId = esDueno ? solicitud.cuidadorId : solicitud.duenoId;
-  const contraparte = contraparteId
-    ? (USUARIOS.find((u) => u.id === contraparteId) ?? null)
-    : null;
+  // Del serializador del servidor, no del listado simulado. Buscar por id en
+  // `USUARIOS` funcionaba sólo con el adaptador de prueba: contra el backend
+  // real los ids son los de la base, no están en esa lista, y la contraparte
+  // salía siempre `null` — lo que dejaba sin pintar **las acciones enteras**.
+  // Es el mismo fallo que ya se corrigió en el detalle de la solicitud.
+  const contraparte = esDueno ? solicitud.cuidador : solicitud.dueno;
 
   const esperando = solicitud.awaitingConfirmation;
   const cuidadorAvanza = !esDueno && cuidadorPuedeAvanzar(solicitud);
+  const puedeContactar = solicitud.hiloId !== null;
 
   return (
     <View style={{ flex: 1, backgroundColor: superficie.app }}>
@@ -255,14 +257,22 @@ export default function Seguimiento() {
         </Card>
 
         {/* ── Acciones ─────────────────────────────────────────────────── */}
-        {contraparte ? (
+        {/* Cada botón responde a su propia condición y no los dos a la
+            existencia de la contraparte. Son cosas distintas: contactar
+            necesita un hilo abierto, y avanzar necesita que el cuidador sea
+            el asignado y que no esté esperando la confirmación. Atarlos a un
+            mismo dato hacía que el fallo de uno se llevara al otro por
+            delante. */}
+        {puedeContactar || cuidadorAvanza ? (
           <View style={{ flexDirection: 'row', gap: espacio.lg, marginTop: espacio['5xl'] }}>
-            <Button
-              titulo="Contactar"
-              icono="chat_bubble"
-              onPress={() => solicitud.hiloId && router.push(`/chat/${solicitud.hiloId}`)}
-              style={{ flex: 1 }}
-            />
+            {puedeContactar ? (
+              <Button
+                titulo="Contactar"
+                icono="chat_bubble"
+                onPress={() => router.push(`/chat/${solicitud.hiloId!}`)}
+                style={{ flex: 1 }}
+              />
+            ) : null}
             {cuidadorAvanza ? (
               <Button
                 titulo={etiquetaAccionCuidador(solicitud)}
