@@ -35,7 +35,11 @@ export type ClaveError =
   | 'codigoIncorrecto'
   | 'codigoAgotado'
   | 'usaElCodigo'
-  | 'faltaCodigo';
+  | 'faltaCodigo'
+  // El teléfono del cuidador sube posiciones en lotes y puede llegar tarde: con
+  // esta clave distingue "el paseo terminó mientras subía" de un fallo de red,
+  // y deja de insistir en vez de reintentar un lote que ya no cabe.
+  | 'paseoNoEnCurso';
 
 export class ErrorHttp extends Error {
   constructor(

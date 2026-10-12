@@ -37,6 +37,52 @@ function haceMinutos(minutos: number): Date {
   return new Date(Date.now() - minutos * 60_000);
 }
 
+/**
+ * Un recorrido verosímil: una vuelta a la manzana desde el punto de recogida.
+ *
+ * Existe para que el recorrido se pueda **ver** sin salir a caminar con dos
+ * teléfonos. Da una vuelta cerrada en cuatro tramos, con pasos de unos veintidós
+ * metros —bastante más que el filtro de temblor, así que son puntos que el
+ * servidor habría aceptado— y una lectura cada noventa segundos.
+ */
+function recorridoDeManzana(
+  lat: number,
+  lng: number,
+  puntos: number,
+  /** Minutos hacia atrás de la última lectura. */
+  finHaceMin: number,
+): { lat: number; lng: number; medidoEn: Date }[] {
+  /** ~22 m, tanto en latitud como en longitud a la altura de Cochabamba. */
+  const PASO = 0.000_2;
+  const SEGUNDOS_ENTRE_LECTURAS = 90;
+
+  const porLado = Math.max(1, Math.floor(puntos / 4));
+  const tramos = [
+    [0, 1],
+    [1, 0],
+    [0, -1],
+    [-1, 0],
+  ] as const;
+
+  const salida: { lat: number; lng: number; medidoEn: Date }[] = [];
+  let actual = { lat, lng };
+
+  for (const [dLat, dLng] of tramos) {
+    for (let k = 0; k < porLado; k += 1) {
+      actual = { lat: actual.lat + dLat * PASO, lng: actual.lng + dLng * PASO };
+      salida.push({ ...actual, medidoEn: new Date() });
+    }
+  }
+
+  // Las horas se reparten al final, hacia atrás desde el cierre del paseo, para
+  // que la última lectura quede donde dice `finHaceMin`.
+  const total = salida.length;
+  return salida.map((p, i) => ({
+    ...p,
+    medidoEn: haceMinutos(finHaceMin + ((total - 1 - i) * SEGUNDOS_ENTRE_LECTURAS) / 60),
+  }));
+}
+
 async function sembrar() {
   console.log('Limpiando…');
 
@@ -263,6 +309,8 @@ async function sembrar() {
     awaitingConfirmation?: boolean;
     /** Minutos hacia atrás de cada transición, en el orden en que ocurrieron. */
     eventos: { estado: EstadoServicio; haceMin: number }[];
+    /** Lecturas del GPS del cuidador, para los paseos que ya ocurrieron. */
+    recorrido?: { lat: number; lng: number; medidoEn: Date }[];
   }) {
     return prisma.solicitud.create({
       data: {
@@ -289,6 +337,7 @@ async function sembrar() {
             ? codigoEntrega()
             : null,
         mascotas: { create: datos.mascotaIds.map((mascotaId) => ({ mascotaId })) },
+        posiciones: datos.recorrido ? { create: datos.recorrido } : undefined,
         eventos: {
           create: datos.eventos.map((e) => ({
             estado: e.estado,
@@ -323,6 +372,9 @@ async function sembrar() {
       { estado: EstadoServicio.enCamino, haceMin: 60 },
       { estado: EstadoServicio.proceso, haceMin: 42 },
     ],
+    // Diego ya marcó el fin, así que el recorrido está cerrado: es el caso que
+    // demuestra que la línea se queda cuando el paseo termina.
+    recorrido: recorridoDeManzana(-17.383, -66.175, 24, 4),
   });
 
   // ── #1041 · Aceptada, esperando el día ────────────────────────────────────
@@ -384,6 +436,9 @@ async function sembrar() {
       { estado: EstadoServicio.proceso, haceMin: 4_388 },
       { estado: EstadoServicio.finalizada, haceMin: 4_354 },
     ],
+    // Un paseo de hace tres días con su recorrido: así el historial demuestra
+    // que la línea no se borra al cerrar el servicio.
+    recorrido: recorridoDeManzana(-17.383, -66.175, 16, 4_356),
   });
 
   // ── #1038 · Cancelada ─────────────────────────────────────────────────────

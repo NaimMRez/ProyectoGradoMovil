@@ -8,6 +8,7 @@ import { rutasAuth } from './modules/auth/auth.routes.js';
 import { rutasMascotas } from './modules/pets/pets.routes.js';
 import { rutasSolicitudes } from './modules/requests/requests.routes.js';
 import { rutasIntereses } from './modules/interests/interests.routes.js';
+import { rutasRecorrido } from './modules/tracking/tracking.routes.js';
 import { rutasMensajes } from './modules/messages/messages.routes.js';
 import { rutasNotificaciones } from './modules/notifications/notifications.routes.js';
 
@@ -40,6 +41,7 @@ export function crearApp() {
   // montados antes que `rutasSolicitudes` porque sus rutas son más específicas
   // (`/:id/interests`) y Express resuelve por orden de registro.
   app.use('/api/requests', rutasIntereses);
+  app.use('/api/requests', rutasRecorrido);
   app.use('/api/requests', rutasSolicitudes);
 
   app.use('/api/conversations', rutasMensajes);

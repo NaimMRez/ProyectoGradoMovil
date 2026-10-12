@@ -7,8 +7,9 @@ import type { Sesion } from '../middleware/auth.js';
 /**
  * Tiempo real.
  *
- * Dos cosas de PetGo lo necesitan: el chat y las notificaciones. Todo lo demás
- * se resuelve invalidando la caché tras una mutación.
+ * Tres cosas de PetGo lo necesitan: el chat, las notificaciones y el recorrido
+ * del paseo en curso. Todo lo demás se resuelve invalidando la caché tras una
+ * mutación.
  *
  * Cada usuario entra a una sala con su propio id. Emitir a `usuario:<id>` en vez
  * de difundir a todo el mundo es lo que evita que el teléfono de un cuidador
@@ -19,7 +20,16 @@ import type { Sesion } from '../middleware/auth.js';
 export type EventoTiempoReal =
   | { tipo: 'mensaje'; solicitudId: string }
   | { tipo: 'solicitud'; solicitudId: string }
-  | { tipo: 'notificacion' };
+  | { tipo: 'notificacion' }
+  /**
+   * Hay lecturas nuevas del GPS del cuidador. **Sólo el aviso, no el punto.**
+   *
+   * El dato viaja por `GET /requests/:id/track`, que es donde está la regla de
+   * quién puede verlo. Mandar las coordenadas por aquí obligaría a comprobar
+   * los permisos también en el emisor, y dos copias de una regla de privacidad
+   * es exactamente el tipo de duplicado que termina divergiendo.
+   */
+  | { tipo: 'posicion'; solicitudId: string };
 
 let io: Server | null = null;
 

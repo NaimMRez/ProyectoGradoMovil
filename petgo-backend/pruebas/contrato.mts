@@ -26,6 +26,7 @@ const MONTAJES: Record<string, string> = {
   'petgo-backend/src/modules/pets/pets.routes.ts': '/pets',
   'petgo-backend/src/modules/requests/requests.routes.ts': '/requests',
   'petgo-backend/src/modules/interests/interests.routes.ts': '/requests',
+  'petgo-backend/src/modules/tracking/tracking.routes.ts': '/requests',
   'petgo-backend/src/modules/messages/messages.routes.ts': '/conversations',
   'petgo-backend/src/modules/notifications/notifications.routes.ts': '/notifications',
 };

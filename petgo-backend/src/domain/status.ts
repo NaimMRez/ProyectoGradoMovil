@@ -31,6 +31,9 @@ import { errorConflicto, errorProhibido } from '../lib/errores.js';
  * 7. Mientras `awaitingConfirmation` esté activo, el cuidador no avanza más.
  * 8. Pasados `INTENTOS_ENTREGA_MAX` fallos, el código deja de servir y la
  *    entrega sólo la confirma el dueño desde su propio teléfono.
+ * 9. El cuidador comparte su ubicación **sólo mientras el paseo está en curso**:
+ *    desde que el código abre `proceso` hasta que marca el fin. Ni antes, que
+ *    todavía no tiene al perro, ni después, que el paseo acabó.
  *
  * La bandera de la regla 4 existe precisamente para separar "el cuidador
  * terminó" de "el dueño cerró". Sin ella, `finalizada` querría decir dos cosas
@@ -194,6 +197,73 @@ export function exigirPuedeConfirmarEntrega(
     throw errorConflicto(
       'Dale tu código al cuidador para que empiece el paseo',
       'usaElCodigo',
+    );
+  }
+}
+
+// ── El recorrido del paseo ──────────────────────────────────────────────────
+
+/**
+ * Cuánto tiene que haberse movido el GPS para que el punto cuente.
+ *
+ * Un teléfono quieto no devuelve siempre las mismas coordenadas: salta unos
+ * metros a cada lectura. Sin este filtro, un cuidador parado en un semáforo
+ * genera una maraña de puntos que dibuja un garabato donde no hubo movimiento,
+ * y guarda una fila por lectura para no decir nada.
+ *
+ * Diez metros es menos que la incertidumbre típica de una lectura urbana, así
+ * que no se pierde ningún movimiento real: a paso de paseo se recorren en unos
+ * ocho segundos.
+ */
+export const METROS_MINIMOS_ENTRE_PUNTOS = 10;
+
+/**
+ * Regla 9: ¿tiene que estar compartiendo su ubicación el cuidador ahora mismo?
+ *
+ * `proceso` y la bandera a la vez, y la bandera es la parte que no se ve venir:
+ * cuando el cuidador marca el fin del paseo el estado **sigue** en `proceso`
+ * hasta que el dueño confirme, pero el paseo ya terminó. Seguir leyendo el GPS
+ * a partir de ahí sería rastrear a alguien que ya devolvió el perro.
+ */
+export function compartiendoUbicacion(solicitud: SolicitudParaReglas): boolean {
+  return (
+    solicitud.estado === EstadoServicio.proceso && !solicitud.awaitingConfirmation
+  );
+}
+
+/**
+ * Regla 9: el recorrido lo ven las dos partes, y nadie más.
+ *
+ * Tiene su propia función en vez de reusar `exigirParticipante` por el mensaje:
+ * aquél dice "no participas en esta conversación", que es lo correcto en el chat
+ * y desconcertante cuando lo que pediste era un mapa.
+ *
+ * **El cuidador también lo ve, y es deliberado.** Cuando se comparte la
+ * ubicación de alguien, esa persona tiene que poder ver exactamente qué se
+ * compartió.
+ */
+export function exigirPuedeVerRecorrido(
+  solicitud: SolicitudParaReglas,
+  usuarioId: string,
+): void {
+  if (papelEn(solicitud, usuarioId) === null) {
+    throw errorProhibido('No participas en este servicio');
+  }
+}
+
+/** Regla 9: sólo el cuidador asignado, y sólo con el paseo en curso. */
+export function exigirPuedeCompartirUbicacion(
+  solicitud: SolicitudParaReglas,
+  usuarioId: string,
+): void {
+  if (papelEn(solicitud, usuarioId) !== Rol.cuidador) {
+    throw errorProhibido('Sólo el cuidador del paseo comparte su ubicación');
+  }
+
+  if (!compartiendoUbicacion(solicitud)) {
+    throw errorConflicto(
+      'Este paseo no está en curso',
+      'paseoNoEnCurso',
     );
   }
 }

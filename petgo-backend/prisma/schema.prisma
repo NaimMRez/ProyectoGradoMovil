@@ -190,6 +190,7 @@ model Solicitud {
   intereses      Interes[]
   notificaciones Notificacion[]
   eventos        EventoEstado[]
+  posiciones     PosicionServicio[]
 
   @@index([estado])
   @@index([duenoId])
@@ -208,6 +209,44 @@ model SolicitudMascota {
   @@id([solicitudId, mascotaId])
   @@index([mascotaId])
   @@map("request_pets")
+}
+
+/// Una lectura del GPS del cuidador durante el paseo.
+///
+/// El dueño ve por dónde va su perro, y al terminar el recorrido se queda como
+/// constancia de que el paseo se hizo. Sólo se graba mientras el servicio está
+/// `proceso`: ni antes, porque el cuidador todavía no tiene al perro, ni
+/// después, porque el servicio terminó.
+model PosicionServicio {
+  id          String @id @default(uuid())
+  solicitudId String @map("request_id")
+
+  lat Float
+  lng Float
+
+  /// Radio de error en metros que reportó el GPS. Nulo si el teléfono no lo dio.
+  precision Float? @map("accuracy_m")
+
+  /// **Cuándo lo leyó el teléfono**, que no es cuándo llegó al servidor.
+  ///
+  /// Los dos instantes se guardan porque se separan: el teléfono acumula
+  /// lecturas mientras no hay cobertura y las sube todas juntas después. El
+  /// recorrido se dibuja por `medidoEn`; ordenar por `creadoEn` daría una línea
+  /// que va y vuelve cada vez que se recupera la señal.
+  medidoEn DateTime @map("measured_at")
+  creadoEn DateTime @default(now()) @map("created_at")
+
+  /// La mantiene el mismo trigger que las demás. Nunca se escribe desde Prisma.
+  ubicacion Unsupported("geography(Point, 4326)")?
+
+  solicitud Solicitud @relation(fields: [solicitudId], references: [id], onDelete: Cascade)
+
+  /// Único por instante de lectura, y eso hace **la subida idempotente**: si el
+  /// teléfono reintenta un lote que ya había llegado, las filas repetidas se
+  /// descartan solas en vez de duplicar el recorrido. Dos lecturas distintas en
+  /// el mismo milisegundo no existen.
+  @@unique([solicitudId, medidoEn])
+  @@map("service_positions")
 }
 
 /// Historial de transiciones, para el timeline de seguimiento.

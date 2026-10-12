@@ -22,14 +22,17 @@ import {
 } from '../src/modules/requests/requests.schemas.js';
 import {
   INTENTOS_ENTREGA_MAX,
+  METROS_MINIMOS_ENTRE_PUNTOS,
   SECUENCIA,
   codigoAgotado,
+  compartiendoUbicacion,
   entregaPendiente,
   esTerminal,
   exigirParticipante,
   exigirPuedeAceptarInteresado,
   exigirPuedeCancelar,
   exigirPuedeConfirmar,
+  exigirPuedeCompartirUbicacion,
   exigirPuedeConfirmarEntrega,
   exigirPuedeEntregar,
   exigirPuedeManifestarInteres,
@@ -40,6 +43,8 @@ import {
   type SolicitudParaReglas,
 } from '../src/domain/status.js';
 import { codigoEntrega, coincideCodigo } from '../src/lib/codigos.js';
+import { metrosEntre } from '../src/lib/geo.js';
+import { depurar, type Punto } from '../src/modules/tracking/tracking.routes.js';
 import {
   bolivianos,
   conUnidadEdad,
@@ -356,6 +361,103 @@ prueba('el código son cuatro dígitos, ceros a la izquierda incluidos', () => {
   for (let i = 0; i < 200; i += 1) {
     assert.match(codigoEntrega(), /^\d{4}$/);
   }
+});
+
+// ── El recorrido del paseo ──────────────────────────────────────────────────
+
+prueba('regla 9 · sólo se comparte ubicación con el paseo en curso', () => {
+  const enCurso = sol({ estado: EstadoServicio.proceso, cuidadorId: CUIDADOR });
+  assert.equal(compartiendoUbicacion(enCurso), true);
+
+  // Marcar el fin deja el estado en `proceso` pero el paseo terminó: seguir
+  // leyendo el GPS sería rastrear a alguien que ya devolvió el perro.
+  assert.equal(
+    compartiendoUbicacion({ ...enCurso, awaitingConfirmation: true }),
+    false,
+  );
+
+  for (const estado of [
+    EstadoServicio.publicada,
+    EstadoServicio.aceptada,
+    EstadoServicio.enCamino,
+    EstadoServicio.finalizada,
+    EstadoServicio.cancelada,
+    EstadoServicio.vencida,
+  ]) {
+    assert.equal(compartiendoUbicacion(sol({ estado, cuidadorId: CUIDADOR })), false, estado);
+  }
+});
+
+prueba('regla 9 · sube posiciones el cuidador asignado y nadie más', () => {
+  const enCurso = sol({ estado: EstadoServicio.proceso, cuidadorId: CUIDADOR });
+  exigirPuedeCompartirUbicacion(enCurso, CUIDADOR);
+
+  // Ni el dueño ni un tercero, aunque el paseo esté en curso.
+  lanza(() => exigirPuedeCompartirUbicacion(enCurso, DUENO), 403, 'sólo el cuidador');
+  lanza(() => exigirPuedeCompartirUbicacion(enCurso, EXTRANO), 403, 'sólo el cuidador');
+
+  // Y el propio cuidador tampoco antes de tener al perro ni después de soltarlo.
+  for (const estado of [EstadoServicio.enCamino, EstadoServicio.finalizada]) {
+    lanza(
+      () => exigirPuedeCompartirUbicacion(sol({ estado, cuidadorId: CUIDADOR }), CUIDADOR),
+      409,
+      'no está en curso',
+    );
+  }
+});
+
+const AVENIDA = { lat: -17.3935, lng: -66.157 };
+const punto = (lat: number, lng: number, minutos: number): Punto => ({
+  lat,
+  lng,
+  medidoEn: new Date(Date.UTC(2026, 9, 12, 15, minutos, 0)),
+});
+
+prueba('el recorrido descarta el temblor del GPS parado', () => {
+  // Tres lecturas de un teléfono quieto: se mueven menos de un metro.
+  const quieto = [
+    punto(AVENIDA.lat, AVENIDA.lng, 0),
+    punto(AVENIDA.lat + 0.000_01, AVENIDA.lng, 1),
+    punto(AVENIDA.lat, AVENIDA.lng + 0.000_01, 2),
+  ];
+
+  // La primera entra —no hay con qué compararla— y las otras dos no.
+  assert.equal(depurar(quieto, null).length, 1);
+
+  // Y una que sí se movió de verdad pasa.
+  const caminando = [...quieto, punto(AVENIDA.lat + 0.001, AVENIDA.lng, 3)];
+  assert.equal(depurar(caminando, null).length, 2);
+});
+
+prueba('el recorrido ordena el lote y no vuelve atrás', () => {
+  // El teléfono acumula sin cobertura y sube desordenado.
+  const revuelto = [
+    punto(AVENIDA.lat + 0.002, AVENIDA.lng, 2),
+    punto(AVENIDA.lat, AVENIDA.lng, 0),
+    punto(AVENIDA.lat + 0.001, AVENIDA.lng, 1),
+  ];
+
+  const salida = depurar(revuelto, null);
+  assert.equal(salida.length, 3);
+  // Ordenado por instante de lectura, que es como se dibuja la línea.
+  assert.deepEqual(
+    salida.map((p) => p.medidoEn.getTime()),
+    [...salida].map((p) => p.medidoEn.getTime()).sort((a, b) => a - b),
+  );
+
+  // Reenviar el mismo lote no añade nada: todo es anterior a lo ya guardado.
+  const ultimo = { ...salida.at(-1)!, medidoEn: salida.at(-1)!.medidoEn };
+  assert.equal(depurar(revuelto, ultimo).length, 0);
+});
+
+prueba('la distancia entre dos puntos sale en metros creíbles', () => {
+  // Una milésima de grado de longitud en Cochabamba son unos 106 m.
+  const metros = metrosEntre(AVENIDA, { lat: AVENIDA.lat, lng: AVENIDA.lng + 0.001 });
+  assert.ok(metros > 100 && metros < 112, `esperaba ~106 m, salió ${metros.toFixed(1)}`);
+
+  // El mismo punto contra sí mismo no se movió, y eso es lo que mira el filtro.
+  assert.equal(metrosEntre(AVENIDA, AVENIDA), 0);
+  assert.ok(METROS_MINIMOS_ENTRE_PUNTOS > 0);
 });
 
 prueba('el código compara ignorando los espacios de alrededor', () => {

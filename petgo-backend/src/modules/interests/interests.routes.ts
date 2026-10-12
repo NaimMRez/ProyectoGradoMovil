@@ -4,6 +4,10 @@ import { EstadoServicio, Rol, TipoNotificacion } from '../../generated/prisma/en
 import { prisma } from '../../lib/prisma.js';
 import { asincrono, errorConflicto, errorNoEncontrado } from '../../lib/errores.js';
 import { codigoEntrega } from '../../lib/codigos.js';
+// La distancia que se guarda en el interés es la que había **cuando el cuidador
+// se ofreció**, no dónde esté tres horas después. Por eso se calcula aquí y no
+// se recalcula al mostrarla.
+import { metrosEntre } from '../../lib/geo.js';
 import {
   codigoSolicitud,
   distanciaLarga,
@@ -59,24 +63,6 @@ const interesSchema = z.object({
   lat: z.number().min(-90).max(90).optional(),
   lng: z.number().min(-180).max(180).optional(),
 });
-
-/**
- * Distancia en metros entre dos puntos, por haversine.
- *
- * Se guarda en el interés y no se recalcula al mostrarlo: la distancia que le
- * importa al dueño es la que había cuando el cuidador se ofreció, no dónde esté
- * ese cuidador tres horas después.
- */
-function metrosEntre(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
-  const R = 6_371_008.8;
-  const rad = (g: number) => (g * Math.PI) / 180;
-  const dLat = rad(b.lat - a.lat);
-  const dLng = rad(b.lng - a.lng);
-  const h =
-    Math.sin(dLat / 2) ** 2 +
-    Math.sin(dLng / 2) ** 2 * Math.cos(rad(a.lat)) * Math.cos(rad(b.lat));
-  return 2 * R * Math.asin(Math.sqrt(h));
-}
 
 /** Los cuidadores que se ofrecieron. Sólo los ve el dueño de la solicitud. */
 rutasIntereses.get(
