@@ -1,5 +1,6 @@
 import type { EstadoServicio, TipoNotificacion } from '../theme/colors';
 import type { NombreIcono } from '../components/Icono';
+import type { Punto } from '../utiles/geo';
 
 export type { EstadoServicio, TipoNotificacion };
 
@@ -124,6 +125,44 @@ export type Entrega = {
   agotado: boolean;
   /** El respaldo del dueño, que sólo se abre cuando el código muere. */
   puedeConfirmarDueno: boolean;
+};
+
+/**
+ * El recorrido del paseo: por dónde fue el cuidador.
+ *
+ * Se graba sólo mientras el paseo está en curso y **se queda al terminar**,
+ * como constancia de que el paseo se hizo. Un servicio que nunca llegó a
+ * empezar tiene `puntos` vacío, que no es lo mismo que no tener recorrido: es
+ * un recorrido de cero pasos.
+ */
+export type Recorrido = {
+  /** En orden de lectura. Es lo que dibuja la línea. */
+  puntos: Punto[];
+  /** Dónde está ahora, o dónde acabó. `null` si nunca hubo lectura. */
+  ultimo: Punto | null;
+  metros: number;
+  /** "1,2 km". */
+  metrosEtiqueta: string;
+  /** "Hace 2 min" · "Ahora". `null` si nunca hubo lectura. */
+  ultimaSenalEtiqueta: string | null;
+  /**
+   * Si el cuidador *debería* estar emitiendo ahora mismo.
+   *
+   * Lo decide el servidor, no la app: es la misma regla que autoriza la
+   * escritura. El cuidador la usa para saber si encender el GPS, y el dueño
+   * para saber si un hueco en la línea es falta de señal o que el paseo acabó.
+   */
+  compartiendo: boolean;
+};
+
+/** Una lectura suelta del GPS, de camino al servidor. */
+export type LecturaGps = {
+  lat: number;
+  lng: number;
+  /** Radio de error en metros, si el teléfono lo dio. */
+  precision?: number;
+  /** Cuándo la leyó el teléfono. El servidor ordena el recorrido por esto. */
+  medidoEn: Date;
 };
 
 /** Una entrada del timeline de seguimiento. */

@@ -17,7 +17,9 @@ import {
   type Interesado,
   type Mascota,
   type Mensaje,
+  type LecturaGps,
   type Notificacion,
+  type Recorrido,
   type Rol,
   type Sexo,
   type Solicitud,
@@ -43,7 +45,9 @@ import {
 } from './datos';
 import {
   diaRelativo,
+  distancia,
   fechaHora,
+  haceCuanto,
   hora,
   pagoMinimo,
   plural,
@@ -852,6 +856,76 @@ export async function cancelarSolicitud(
     solicitud: serializarSolicitud(cruda, { interesados: contarIntereses(solicitudId) }),
     toast: 'Servicio cancelado',
   });
+}
+
+// ── El recorrido del paseo ──────────────────────────────────────────────────
+
+/**
+ * Espejo de `METROS_MINIMOS_ENTRE_PUNTOS` y de `compartiendoUbicacion`.
+ *
+ * Están aquí y no en `estados.ts` porque son reglas del **servidor**, no del
+ * cliente: la app no decide qué punto entra en el recorrido. Lo que hace este
+ * adaptador es imitar al servidor, y tiene que imitarlo con los mismos números
+ * — ser más permisivo es lo que ya ha escondido tres fallos en este archivo.
+ */
+const METROS_MINIMOS_ENTRE_PUNTOS = 10;
+
+function compartiendoMock(cruda: SolicitudCruda): boolean {
+  return cruda.estado === 'proceso' && !cruda.awaitingConfirmation;
+}
+
+export async function obtenerRecorrido(solicitudId: string): Promise<Recorrido> {
+  const cruda = buscarSolicitud(solicitudId);
+  const puntos = cruda.recorrido ?? [];
+
+  let metros = 0;
+  for (let i = 1; i < puntos.length; i += 1) {
+    metros += distanciaEnMetros(puntos[i - 1]!, puntos[i]!);
+  }
+
+  const ultimo = puntos.at(-1) ?? null;
+
+  return esperar(
+    {
+      puntos: puntos.map((p) => ({ lat: p.lat, lng: p.lng })),
+      ultimo: ultimo ? { lat: ultimo.lat, lng: ultimo.lng } : null,
+      metros,
+      metrosEtiqueta: distancia(metros),
+      ultimaSenalEtiqueta: ultimo ? haceCuanto(ultimo.medidoEn) : null,
+      compartiendo: compartiendoMock(cruda),
+    },
+    120,
+  );
+}
+
+/** Los mismos dos filtros del servidor: lo viejo y el temblor del GPS. */
+export async function subirPosiciones(
+  solicitudId: string,
+  puntos: readonly LecturaGps[],
+): Promise<{ guardados: number; recibidos: number }> {
+  const cruda = buscarSolicitud(solicitudId);
+
+  if (!compartiendoMock(cruda)) {
+    throw new ErrorApi('Este paseo no está en curso', 'servidor', 409);
+  }
+
+  cruda.recorrido ??= [];
+  const enOrden = [...puntos].sort((a, b) => a.medidoEn.getTime() - b.medidoEn.getTime());
+
+  let referencia = cruda.recorrido.at(-1) ?? null;
+  let guardados = 0;
+
+  for (const punto of enOrden) {
+    if (referencia && punto.medidoEn.getTime() <= referencia.medidoEn.getTime()) continue;
+    if (referencia && distanciaEnMetros(referencia, punto) < METROS_MINIMOS_ENTRE_PUNTOS) continue;
+
+    const fila = { lat: punto.lat, lng: punto.lng, medidoEn: punto.medidoEn };
+    cruda.recorrido.push(fila);
+    referencia = fila;
+    guardados += 1;
+  }
+
+  return esperar({ guardados, recibidos: puntos.length }, 80);
 }
 
 // ── Notificaciones ──────────────────────────────────────────────────────────

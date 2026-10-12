@@ -13,6 +13,7 @@ import {
   type DatosMascota,
   type DatosPerfil,
   type Filtros,
+  type LecturaGps,
   type Rol,
   type Sexo,
   type Tamano,
@@ -42,6 +43,7 @@ export const claves = {
   conversaciones: (usuarioId: string) => ['conversaciones', usuarioId] as const,
   conversacion: (interesId: string) => ['conversacion', interesId] as const,
   mensajes: (solicitudId: string) => ['mensajes', solicitudId] as const,
+  recorrido: (solicitudId: string) => ['recorrido', solicitudId] as const,
 };
 
 /**
@@ -471,6 +473,68 @@ export function useMensajes(solicitudId: string | undefined) {
     // él, el transporte local sólo ve lo que hace este mismo dispositivo, así
     // que se deja un refresco lento de red de seguridad.
     refetchInterval: HAY_TIEMPO_REAL_REMOTO ? false : 8000,
+  });
+}
+
+/**
+ * El recorrido del paseo, con su propia suscripción al tiempo real.
+ *
+ * Se suscribe aquí y no en la pantalla porque el recorrido cambia cada pocos
+ * segundos mientras el paseo está en curso, y es el único dato de la app con
+ * ese ritmo: dejarlo al refresco general lo mostraría con minutos de retraso.
+ *
+ * El sondeo de respaldo sólo existe sin socket. Con el socket conectado el
+ * servidor empuja `posicion` y sondear sería preguntar por nada.
+ */
+export function useRecorrido(solicitudId: string | undefined, habilitada = true) {
+  const cliente = useQueryClient();
+
+  useEffect(() => {
+    if (!solicitudId || !habilitada) return;
+
+    return tiempoReal.suscribir((evento) => {
+      if (evento.tipo === 'posicion' && evento.solicitudId === solicitudId) {
+        void cliente.invalidateQueries({ queryKey: claves.recorrido(solicitudId) });
+      }
+    });
+  }, [cliente, solicitudId, habilitada]);
+
+  return useQuery({
+    queryKey: claves.recorrido(solicitudId ?? ''),
+    queryFn: () => api.obtenerRecorrido(solicitudId!),
+    enabled: Boolean(solicitudId) && habilitada,
+    refetchInterval: HAY_TIEMPO_REAL_REMOTO ? false : 10_000,
+  });
+}
+
+/**
+ * Sube un lote de lecturas del GPS.
+ *
+ * **Sin toast, ni de éxito ni de error.** Corre en segundo plano cada medio
+ * minuto mientras el cuidador pasea: un aviso por lote sería un cartel cada
+ * treinta segundos, y uno por fallo convertiría un túnel sin cobertura en una
+ * ráfaga de errores sobre algo que el usuario no puede arreglar. Quien decide
+ * qué hacer con el fallo es quien llama — normalmente, guardar el lote y
+ * reintentarlo con el siguiente.
+ */
+export function useSubirPosiciones() {
+  const cliente = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({
+      solicitudId,
+      puntos,
+    }: {
+      solicitudId: string;
+      puntos: readonly LecturaGps[];
+    }) => api.subirPosiciones(solicitudId, puntos),
+    onSuccess: ({ guardados }, { solicitudId }) => {
+      // Sólo si entró algo: un lote que el servidor descartó entero —cuidador
+      // parado— no cambió el recorrido, y recargarlo sería pedir lo mismo.
+      if (guardados > 0) {
+        void cliente.invalidateQueries({ queryKey: claves.recorrido(solicitudId) });
+      }
+    },
   });
 }
 

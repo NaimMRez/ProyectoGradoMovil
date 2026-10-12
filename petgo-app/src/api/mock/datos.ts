@@ -208,11 +208,49 @@ export type SolicitudCruda = {
    */
   codigoEntrega?: string | null;
   intentosEntrega?: number;
+  /** Lecturas del GPS del cuidador durante el paseo, en orden de lectura. */
+  recorrido?: { lat: number; lng: number; medidoEn: Date }[];
   /** Metros hasta el cuidador. Lo calcula PostGIS; aquí viene precocinado. */
   metros?: number;
   /** Horas registradas de cada transición, para el timeline. */
   horas?: Partial<Record<EstadoServicio, string>>;
 };
+
+/**
+ * Un recorrido verosímil: una vuelta a la manzana. Espejo del generador del
+ * seed, para que la línea se pueda ver sin backend y sin salir a caminar.
+ */
+function recorridoDeManzana(
+  lat: number,
+  lng: number,
+  puntos: number,
+  finHaceMin: number,
+): { lat: number; lng: number; medidoEn: Date }[] {
+  const PASO = 0.000_2;
+  const SEGUNDOS = 90;
+  const porLado = Math.max(1, Math.floor(puntos / 4));
+  const tramos = [
+    [0, 1],
+    [1, 0],
+    [0, -1],
+    [-1, 0],
+  ] as const;
+
+  const crudos: { lat: number; lng: number }[] = [];
+  let actual = { lat, lng };
+  for (const [dLat, dLng] of tramos) {
+    for (let k = 0; k < porLado; k += 1) {
+      actual = { lat: actual.lat + dLat * PASO, lng: actual.lng + dLng * PASO };
+      crudos.push({ ...actual });
+    }
+  }
+
+  const total = crudos.length;
+  return crudos.map((p, i) => ({
+    ...p,
+    medidoEn: new Date(Date.now() - (finHaceMin * 60 + (total - 1 - i) * SEGUNDOS) * 1000),
+  }));
+}
 
 /** Hoy a una hora concreta, en el reloj local del dispositivo. */
 function hoyA(hh: number, mm: number, diasDespues = 0): Date {
@@ -248,6 +286,9 @@ export const SOLICITUDES_CRUDAS: SolicitudCruda[] = [
       enCamino: 'Hoy · 16:40',
       proceso: 'Hoy · 17:32',
     },
+    // Diego ya marcó el fin, así que el recorrido está cerrado: es el caso que
+    // demuestra que la línea se queda cuando el paseo termina.
+    recorrido: recorridoDeManzana(-17.383, -66.175, 24, 4),
   },
   {
     id: 's-1041',
@@ -315,6 +356,9 @@ export const SOLICITUDES_CRUDAS: SolicitudCruda[] = [
       proceso: 'Jue · 10:02',
       finalizada: 'Jue · 10:36',
     },
+    // Un paseo de hace días con su recorrido: el historial demuestra que la
+    // línea no se borra al cerrar el servicio.
+    recorrido: recorridoDeManzana(-17.383, -66.175, 16, 4_356),
   },
   {
     id: 's-1038',

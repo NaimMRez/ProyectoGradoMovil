@@ -13,7 +13,7 @@
       "bundleIdentifier": "bo.edu.umss.petgo",
       "infoPlist": {
         "CADisableMinimumFrameDurationOnPhone": true,
-        "NSLocationWhenInUseUsageDescription": "PetGo usa tu ubicación para mostrarte los paseos cercanos y calcular la distancia hasta el punto de recogida."
+        "NSLocationWhenInUseUsageDescription": "PetGo usa tu ubicación para mostrarte los paseos cercanos, calcular la distancia hasta el punto de recogida y, mientras paseas, compartir el recorrido con el dueño de la mascota."
       }
     },
     "android": {

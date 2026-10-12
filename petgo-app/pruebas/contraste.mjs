@@ -314,6 +314,25 @@ ok('título del bloqueo', val('ambar', 'titulo'), AMBAR, TEXTO_MIN);
 ok('cuerpo del bloqueo', val('ambar', 'cuerpo'), AMBAR, TEXTO_MIN);
 ok('icono del bloqueo', val('ambar', 'icono'), AMBAR, 3);
 
+console.log('── TARJETA DEL RECORRIDO DEL PASEO ──');
+// El icono va en `verde.texto` y no en `verde.primario`: la menta sobre blanco
+// da 2,1 y un icono pide 3. Es el mismo motivo por el que ese token existe.
+ok('el icono del recorrido', val('verde', 'texto'), TARJETA, 3);
+ok('título de la tarjeta', val('texto', 'fuerte'), TARJETA, TEXTO_MIN);
+ok('los metros y la última señal', val('texto', 'terciario'), TARJETA, TEXTO_MIN);
+// El estado vacío, mientras el GPS busca la primera lectura.
+ok('el hueco sin señal', val('texto', 'terciario'), GRIS, TEXTO_MIN);
+ok('su icono', val('texto', 'atenuado'), GRIS, 3);
+// La línea que ve el cuidador sobre su propio GPS.
+ok('aviso de que está compartiendo', val('texto', 'secundario'), GRIS, TEXTO_MIN);
+ok('su icono de ubicación', val('verde', 'texto'), GRIS, 3);
+// Y el permiso denegado, que es el único caso en ámbar.
+ok('aviso de permiso denegado', val('ambar', 'cuerpo'), val('ambar', 'fondo'), TEXTO_MIN);
+ok('su icono', val('ambar', 'icono'), val('ambar', 'fondo'), 3);
+// El trazo del recorrido lleva un contorno blanco debajo, y es lo que lo separa
+// del mapa: la menta sola se pierde cruzando calles blancas.
+ok('el trazo contra su contorno', val('verde', 'primario'), '#ffffff', 1.1);
+
 console.log('── SUPERFICIES CONTRA EL FONDO DE LA APP ──');
 for (const k of ['apagada', 'hundida', 'lienzo', 'seleccion', 'pildora', 'aviso', 'destacada', 'estadistica'])
   ok(`superficie.${k}`, val('superficie', k), FONDO, SUP_MIN);

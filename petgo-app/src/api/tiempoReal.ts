@@ -6,8 +6,9 @@ import { USAR_MOCK, URL_BASE } from './config';
 /**
  * Tiempo real.
  *
- * Dos cosas de PetGo lo necesitan: el chat y las notificaciones. Todo lo demás
- * se resuelve invalidando la caché después de una mutación.
+ * Tres cosas de PetGo lo necesitan: el chat, las notificaciones y el recorrido
+ * del paseo en curso. Todo lo demás se resuelve invalidando la caché después de
+ * una mutación.
  *
  * Hay dos transportes detrás de la misma interfaz:
  *
@@ -26,7 +27,9 @@ import { USAR_MOCK, URL_BASE } from './config';
 export type EventoTiempoReal =
   | { tipo: 'mensaje'; solicitudId: string }
   | { tipo: 'solicitud'; solicitudId: string }
-  | { tipo: 'notificacion' };
+  | { tipo: 'notificacion' }
+  /** Hay lecturas nuevas del GPS del cuidador. Sólo el aviso, no el punto. */
+  | { tipo: 'posicion'; solicitudId: string };
 
 type Escucha = (evento: EventoTiempoReal) => void;
 
@@ -83,6 +86,7 @@ const transporteSocket: Transporte = {
     socket.on('mensaje', reenviar('mensaje'));
     socket.on('solicitud', reenviar('solicitud'));
     socket.on('notificacion', reenviar('notificacion'));
+    socket.on('posicion', reenviar('posicion'));
   },
 
   desconectar: () => {

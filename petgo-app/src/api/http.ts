@@ -8,9 +8,11 @@ import {
   type DatosPerfil,
   type Filtros,
   type Interesado,
+  type LecturaGps,
   type Mascota,
   type Mensaje,
   type Notificacion,
+  type Recorrido,
   type Rol,
   type Sexo,
   type Solicitud,
@@ -314,6 +316,33 @@ export function avanzarEstado(
 }
 
 /** El único camino a `finalizada`, y sólo el dueño puede recorrerlo. */
+/**
+ * El recorrido del paseo. Lo ven las dos partes.
+ *
+ * No va envuelto en `datos`: es una lectura, como la lista de interesados.
+ */
+export function obtenerRecorrido(solicitudId: string): Promise<Recorrido> {
+  return pedir<Recorrido>('GET', `/requests/${solicitudId}/track`);
+}
+
+/**
+ * Sube un lote de lecturas del GPS. Sólo el cuidador, y con el paseo en curso.
+ *
+ * Va en lote y no de una en una porque el teléfono las acumula: sin cobertura
+ * se guardan y se suben todas juntas cuando vuelve la señal. El servidor
+ * descarta las repetidas, así que reintentar un lote es seguro.
+ */
+export function subirPosiciones(
+  solicitudId: string,
+  puntos: readonly LecturaGps[],
+): Promise<{ guardados: number; recibidos: number }> {
+  return pedir<Sobre<{ guardados: number; recibidos: number }>>(
+    'POST',
+    `/requests/${solicitudId}/positions`,
+    { puntos: puntos.map((p) => ({ ...p, medidoEn: p.medidoEn.toISOString() })) },
+  ).then((r) => r.datos);
+}
+
 /** El código del dueño: el único camino a `proceso`. */
 export function entregarConCodigo(
   solicitudId: string,

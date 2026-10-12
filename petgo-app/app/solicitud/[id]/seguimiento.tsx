@@ -13,6 +13,7 @@ import PressableScale from '../../../src/components/PressableScale';
 import { Skeleton } from '../../../src/components/Skeleton';
 import StatusBadge from '../../../src/components/StatusBadge';
 import TarjetaEntrega from '../../../src/components/TarjetaEntrega';
+import TarjetaRecorrido from '../../../src/components/TarjetaRecorrido';
 import Texto from '../../../src/components/Texto';
 import {
   useAvanzarEstado,
@@ -225,6 +226,12 @@ export default function Seguimiento() {
             />
           </Card>
         ) : null}
+
+        {/* ── El recorrido del paseo ────────────────────────────────────── */}
+        {/* Debajo del traspaso y encima del timeline: el orden de la pantalla
+            es lo que hay que hacer, lo que está pasando, y lo que ya pasó. La
+            tarjeta se oculta sola mientras el paseo no haya empezado. */}
+        <TarjetaRecorrido solicitud={solicitud} esDueno={esDueno} />
 
         {/* ── Aviso de confirmación pendiente ──────────────────────────── */}
         {esperando ? (

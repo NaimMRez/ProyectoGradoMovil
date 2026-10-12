@@ -10,6 +10,7 @@ import {
   cuidadorPuedeAvanzar,
   duenoDictaCodigo,
   duenoPuedeConfirmar,
+  elPaseoEmpezo,
   hayQueMostrarEntrega,
   esTerminal,
   etiquetaAccionCuidador,
@@ -193,6 +194,39 @@ prueba('regla 6 · ambas partes cancelan antes de un estado terminal', () => {
   }
   assert.equal(puedeCancelar(sol({ estado: 'finalizada' })), false);
   assert.equal(puedeCancelar(sol({ estado: 'cancelada' })), false);
+});
+
+prueba('hay recorrido si el paseo llegó a empezar, lo diga el estado o no', () => {
+  const hito = (clave: string, fase: 'completado' | 'actual' | 'pendiente') => ({
+    clave,
+    etiqueta: '',
+    icono: 'pets' as const,
+    fase,
+    detalle: '',
+  });
+
+  // Se mira el hito y no el estado, y éste es el motivo: un servicio cancelado
+  // a mitad del paseo tiene recorrido, y otro cancelado antes de empezar no.
+  const cancelandoAMitad = sol({
+    estado: 'cancelada',
+    hitos: [hito('aceptada', 'completado'), hito('proceso', 'completado')],
+  });
+  assert.equal(elPaseoEmpezo(cancelandoAMitad), true);
+
+  const canceladoAntes = sol({
+    estado: 'cancelada',
+    hitos: [hito('aceptada', 'completado'), hito('proceso', 'pendiente')],
+  });
+  assert.equal(elPaseoEmpezo(canceladoAntes), false);
+
+  // El paso actual también cuenta: el paseo está ocurriendo ahora.
+  assert.equal(
+    elPaseoEmpezo(sol({ estado: 'proceso', hitos: [hito('proceso', 'actual')] })),
+    true,
+  );
+
+  // Y sin hitos no hay nada que preguntar.
+  assert.equal(elPaseoEmpezo(sol({ hitos: [] })), false);
 });
 
 prueba('el interés sólo cabe en una solicitud publicada y ajena', () => {

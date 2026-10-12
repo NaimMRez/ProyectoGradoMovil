@@ -1,6 +1,11 @@
 import { forwardRef, type ReactNode } from 'react';
 import { Platform, View, type StyleProp, type ViewStyle } from 'react-native';
-import MapView, { Marker, type MapStyleElement, type Region } from 'react-native-maps';
+import MapView, {
+  Marker,
+  Polyline,
+  type MapStyleElement,
+  type Region,
+} from 'react-native-maps';
 import { superficie, texto, verde } from '../theme/colors';
 import { profundidad, radio } from '../theme/layout';
 import Icono from './Icono';
@@ -263,6 +268,118 @@ export function MarcadorPrecio({
         </Texto>
       </View>
     </Marker>
+  );
+}
+
+/**
+ * Región que encuadra un recorrido entero, con margen.
+ *
+ * Un recorrido no cabe en `regionCercana`: ésa centra un punto con un zoom
+ * fijo, y un paseo de un kilómetro se saldría de la caja. Aquí el zoom sale de
+ * los propios puntos — la caja que los contiene, holgada un 40 % para que la
+ * línea no muera contra el borde.
+ *
+ * El mínimo de delta existe porque un recorrido corto, o de un solo punto,
+ * daría una caja de cero: el mapa haría zoom hasta el absurdo y se vería una
+ * acera.
+ */
+export function regionDelRecorrido(
+  puntos: readonly { lat: number; lng: number }[],
+  respaldo: Region,
+): Region {
+  if (puntos.length === 0) return respaldo;
+
+  const lats = puntos.map((p) => p.lat);
+  const lngs = puntos.map((p) => p.lng);
+
+  const minLat = Math.min(...lats);
+  const maxLat = Math.max(...lats);
+  const minLng = Math.min(...lngs);
+  const maxLng = Math.max(...lngs);
+
+  const MARGEN = 1.4;
+  const MINIMO = 0.004;
+
+  return {
+    latitude: (minLat + maxLat) / 2,
+    longitude: (minLng + maxLng) / 2,
+    latitudeDelta: Math.max((maxLat - minLat) * MARGEN, MINIMO),
+    longitudeDelta: Math.max((maxLng - minLng) * MARGEN, MINIMO),
+  };
+}
+
+/**
+ * El recorrido del paseo: la línea por donde fue, y dónde está ahora.
+ *
+ * La línea va en menta, el color de acción del sistema, y por debajo lleva una
+ * segunda línea blanca más gruesa. Ese contorno no es decoración: sobre el gris
+ * del mapa y cruzando calles blancas, una línea de un solo color se pierde a
+ * ratos, y el halo la separa del fondo sin tener que oscurecerla.
+ *
+ * El marcador del final sólo se pinta con el paseo en curso. Cuando terminó, lo
+ * que importa es el recorrido entero y un punto de "está aquí" mentiría.
+ */
+export function Recorrido({
+  puntos,
+  ultimo,
+  enCurso,
+}: {
+  puntos: readonly { lat: number; lng: number }[];
+  ultimo: { lat: number; lng: number } | null;
+  enCurso: boolean;
+}) {
+  const coordenadas = puntos.map((p) => ({ latitude: p.lat, longitude: p.lng }));
+
+  return (
+    <>
+      {/* Hacen falta dos puntos para que haya línea. Con uno solo, el marcador
+          de abajo es todo lo que hay que mostrar. */}
+      {coordenadas.length > 1 ? (
+        <>
+          <Polyline coordinates={coordenadas} strokeColor={superficie.tarjeta} strokeWidth={7} />
+          <Polyline coordinates={coordenadas} strokeColor={verde.primario} strokeWidth={4} />
+        </>
+      ) : null}
+
+      {ultimo ? (
+        <Marker
+          coordinate={{ latitude: ultimo.lat, longitude: ultimo.lng }}
+          anchor={{ x: 0.5, y: 0.5 }}
+          tracksViewChanges={false}
+        >
+          {enCurso ? <MarcaCuidador /> : <MarcaPunto />}
+        </Marker>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Dónde va el cuidador ahora mismo.
+ *
+ * Se distingue del pin de ubicación a propósito: aquél marca un sitio quieto
+ * —el punto de recogida— y éste a alguien que se mueve. El anillo blanco ancho
+ * es lo que lo hace legible encima de su propia línea.
+ */
+function MarcaCuidador() {
+  return (
+    <View
+      style={[
+        {
+          width: 30,
+          height: 30,
+          borderRadius: radio.pastilla,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: verde.primario,
+          borderWidth: 3,
+          borderColor: superficie.tarjeta,
+        },
+        profundidad.marcador,
+      ]}
+    >
+      <Icono nombre="directions_walk" tamano={16} color={texto.sobreAccion} />
+    </View>
   );
 }
 

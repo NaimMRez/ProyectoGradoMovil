@@ -89,6 +89,20 @@ export function bolivianos(monto: number): string {
  * "600 m" bajo el kilómetro, "1,2 km" por encima. Coma decimal: es la
  * convención boliviana y el handoff la usa ("1,4 km").
  */
+/**
+ * Antigüedad en palabras: "Ahora" · "Hace 5 min" · "Hace 2 h".
+ *
+ * Espejo de `haceCuanto` del backend, recortado a lo que pide el recorrido: la
+ * última señal del GPS nunca es de ayer, así que la rama del día relativo no
+ * hace falta aquí.
+ */
+export function haceCuanto(fecha: Date, ahora = new Date()): string {
+  const minutos = Math.floor((ahora.getTime() - fecha.getTime()) / 60_000);
+  if (minutos < 1) return 'Ahora';
+  if (minutos < 60) return `Hace ${minutos} min`;
+  return `Hace ${Math.floor(minutos / 60)} h`;
+}
+
 export function distancia(metros: number): string {
   if (metros < 1000) return `${Math.round(metros / 50) * 50} m`;
   return `${(metros / 1000).toFixed(1).replace('.', ',')} km`;

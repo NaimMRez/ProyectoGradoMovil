@@ -148,6 +148,18 @@ export function duenoPuedeConfirmar(solicitud: Solicitud): boolean {
   return solicitud.awaitingConfirmation && !esTerminal(solicitud.estado);
 }
 
+/**
+ * ¿Llegó a empezar el paseo? Es la condición para que exista recorrido.
+ *
+ * Se mira el hito y no el estado porque el estado no basta: un servicio
+ * `cancelada` puede tener recorrido —se canceló a mitad del paseo— y otro
+ * también `cancelada` no tenerlo nunca. El hito guarda si se pasó por ahí, que
+ * es justo la pregunta.
+ */
+export function elPaseoEmpezo(solicitud: Solicitud): boolean {
+  return solicitud.hitos.some((h) => h.clave === 'proceso' && h.fase !== 'pendiente');
+}
+
 /** Ambas partes, en cualquier momento antes de un estado terminal. */
 export function puedeCancelar(solicitud: Solicitud): boolean {
   return !esTerminal(solicitud.estado);
