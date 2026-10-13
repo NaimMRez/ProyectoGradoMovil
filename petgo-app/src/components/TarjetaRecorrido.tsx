@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { View } from 'react-native';
 import type MapView from 'react-native-maps';
+import { router } from 'expo-router';
 
 import Card from './Card';
 import Icono from './Icono';
@@ -81,7 +82,13 @@ export default function TarjetaRecorrido({
       radioTarjeta={radio.xxl}
       style={{ marginTop: espacio.xxl, padding: espacio['3xl'], gap: espacio.xxl }}
     >
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: espacio.xl }}>
+      <PressableScale
+        onPress={() => router.push(`/solicitud/${solicitud.id}/recorrido`)}
+        fuerza="suave"
+        accessibilityRole="button"
+        accessibilityLabel="Abrir el recorrido a pantalla completa"
+        style={{ flexDirection: 'row', alignItems: 'center', gap: espacio.xl }}
+      >
         <Icono
           nombre={enCurso ? 'directions_walk' : 'timeline'}
           tamano={20}
@@ -102,9 +109,16 @@ export default function TarjetaRecorrido({
             </Texto>
           ) : null}
         </View>
-      </View>
+        {/* El chevron es lo que insinúa que hay algo más grande detrás: un mapa
+            de ciento noventa píxeles y sin gestos no dice que se pueda abrir. */}
+        <Icono nombre="fullscreen" tamano={20} color={texto.terciario} />
+      </PressableScale>
 
-      <View
+      <PressableScale
+        onPress={() => router.push(`/solicitud/${solicitud.id}/recorrido`)}
+        fuerza="suave"
+        accessibilityRole="button"
+        accessibilityLabel="Abrir el recorrido a pantalla completa"
         style={{
           height: ALTO_MAPA,
           borderRadius: radio.lg,
@@ -155,7 +169,7 @@ export default function TarjetaRecorrido({
             </Texto>
           </View>
         )}
-      </View>
+      </PressableScale>
 
       {/* ── Lo que ve el cuidador sobre su propio GPS ───────────────────────── */}
       {/* No se recoge nada en silencio: quien está compartiendo su ubicación

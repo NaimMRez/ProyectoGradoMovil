@@ -13,6 +13,7 @@ import Pantalla, { EncabezadoSeccion } from '../../src/components/Pantalla';
 import PhotoPlaceholder from '../../src/components/PhotoPlaceholder';
 import PressableScale from '../../src/components/PressableScale';
 import { ListaSkeleton, Skeleton, SkeletonSolicitud } from '../../src/components/Skeleton';
+import TarjetaPaseoEnCurso from '../../src/components/TarjetaPaseoEnCurso';
 import TarjetaSolicitud from '../../src/components/TarjetaSolicitud';
 import Texto from '../../src/components/Texto';
 import { useMascotas, useNoLeidas, useSolicitudesActivas } from '../../src/api/hooks';
@@ -105,6 +106,17 @@ export default function InicioDueno() {
 
   const mascotas = useMascotas();
   const activas = useSolicitudesActivas();
+
+  /**
+   * Los paseos en curso de verdad.
+   *
+   * `proceso` sin la bandera: con ella el cuidador ya marcó el fin y el perro
+   * está de vuelta, así que "está de paseo" sería mentira. Ese caso tiene su
+   * propio aviso en el seguimiento.
+   */
+  const enPaseo = (activas.data ?? []).filter(
+    (s) => s.estado === 'proceso' && !s.awaitingConfirmation,
+  );
   const noLeidas = useNoLeidas();
 
   return (
@@ -213,6 +225,19 @@ export default function InicioDueno() {
           accessibilityLabel=""
         />
       </PressableScale>
+
+      {/* ── El paseo que está pasando ahora ──────────────────────────────── */}
+      {/* Justo debajo del CTA, antes de las mascotas y de las solicitudes:
+          mientras el perro está fuera, es lo más importante de la pantalla.
+          No hay estado vacío porque no hay sección — cuando no hay paseo en
+          curso, aquí no aparece nada. */}
+      {enPaseo.map((solicitud) => (
+        <TarjetaPaseoEnCurso
+          key={solicitud.id}
+          solicitud={solicitud}
+          style={{ marginTop: espacio['5xl'] }}
+        />
+      ))}
 
       {/* ── Mis mascotas ─────────────────────────────────────────────────── */}
       <EncabezadoSeccion

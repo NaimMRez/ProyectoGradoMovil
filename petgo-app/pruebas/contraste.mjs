@@ -332,6 +332,12 @@ ok('su icono', val('ambar', 'icono'), val('ambar', 'fondo'), 3);
 // El trazo del recorrido lleva un contorno blanco debajo, y es lo que lo separa
 // del mapa: la menta sola se pierde cruzando calles blancas.
 ok('el trazo contra su contorno', val('verde', 'primario'), '#ffffff', 1.1);
+// El punto de estado de la tarjeta del inicio y del panel del mapa grande. Va
+// acompañado de texto, así que no es el único portador del estado, pero a nueve
+// píxeles tiene que verse: por eso no es la menta.
+ok('el punto de "en vivo"', val('verde', 'texto'), TARJETA, 3);
+ok('el punto de recorrido cerrado', val('texto', 'atenuado'), TARJETA, 3);
+ok('el icono de abrir a pantalla completa', val('texto', 'terciario'), TARJETA, 3);
 
 console.log('── SUPERFICIES CONTRA EL FONDO DE LA APP ──');
 for (const k of ['apagada', 'hundida', 'lienzo', 'seleccion', 'pildora', 'aviso', 'destacada', 'estadistica'])
