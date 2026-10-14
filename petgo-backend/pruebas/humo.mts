@@ -21,8 +21,57 @@
  * (`npm run db:seed`).
  */
 import assert from 'node:assert/strict';
+import { io as conectarSocket } from 'socket.io-client';
 
 const BASE = process.env['PETGO_API'] ?? 'http://localhost:4000/api';
+/** El socket vive en la raíz, no bajo /api. */
+const RAIZ = BASE.replace(/\/api\/?$/, '');
+
+/**
+ * Intenta el handshake del socket y dice qué pasó.
+ *
+ * Existe por un fallo que estuvo en el proyecto desde el principio sin que
+ * nada lo detectara: la app mandaba `{ usuarioId }` y el servidor exigía
+ * `{ token }`, así que **el socket nunca conectó contra el backend real**. Con
+ * él no funcionaban el chat en vivo, las notificaciones ni el recorrido del
+ * paseo, y el síntoma era desconcertante — "la pantalla sólo se actualiza al
+ * salir y volver a entrar", porque lo que refrescaba era React Query al
+ * montar, no el servidor empujando.
+ *
+ * `contrato.mts` compara las rutas HTTP de los dos lados; esto es lo mismo
+ * para el handshake, que era la costura que quedaba sin comparar.
+ */
+function handshake(
+  auth: Record<string, unknown>,
+  /** Qué evento esperar, si se quiere esperar alguno. */
+  evento?: string,
+): Promise<{ conecto: boolean; motivo?: string; recibido?: unknown }> {
+  return new Promise((resolve) => {
+    const s = conectarSocket(RAIZ, {
+      transports: ['websocket'],
+      // La misma forma que usa la app: función, no objeto, para que el token
+      // se relea en cada reconexión.
+      auth: (cb) => cb(auth),
+      reconnection: false,
+    });
+
+    const cerrar = (r: { conecto: boolean; motivo?: string; recibido?: unknown }) => {
+      clearTimeout(limite);
+      s.close();
+      resolve(r);
+    };
+
+    const limite = setTimeout(() => cerrar({ conecto: s.connected }), 6000);
+
+    s.on('connect_error', (e) => cerrar({ conecto: false, motivo: e.message }));
+
+    if (evento) {
+      s.on(evento, (datos: unknown) => cerrar({ conecto: true, recibido: datos }));
+    } else {
+      s.on('connect', () => cerrar({ conecto: true }));
+    }
+  });
+}
 
 let ok = 0;
 const paso = (nombre: string) => {
@@ -207,6 +256,43 @@ async function correr() {
   assert.equal(tresHoras.estado, 201, JSON.stringify(tresHoras.cuerpo));
   assert.equal(tresHoras.cuerpo.datos.duracionEtiqueta, '3 h');
   paso('un paseo de 3 horas se crea y se rotula "3 h"');
+
+  // ── El handshake del socket ─────────────────────────────────────────────
+  const socketSinToken = await handshake({});
+  assert.equal(socketSinToken.conecto, false);
+  assert.match(socketSinToken.motivo ?? '', /token/i);
+  paso('un socket sin token se rechaza');
+
+  // La forma vieja, la que tuvo la app todo este tiempo. Queda clavada aquí
+  // para que no pueda volver sin que la prueba lo diga.
+  const soloId = await handshake({ usuarioId: login.cuerpo.usuario.id });
+  assert.equal(soloId.conecto, false, 'el id del usuario no autentica un socket');
+  paso('un socket con sólo el id del usuario se rechaza');
+
+  const conToken = await handshake({ token: camila });
+  assert.equal(conToken.conecto, true, conToken.motivo ?? 'no conectó');
+  paso('un socket con el JWT de la API conecta');
+
+  // Y que el empuje llega de verdad: Camila escucha mientras cancela el paseo
+  // de tres horas que acaba de crear. Cancelar emite `solicitud` a las dos
+  // partes, así que se lo manda a ella misma — y de paso no deja el paseo de
+  // prueba publicado.
+  const escuchando = handshake({ token: camila }, 'solicitud');
+  await new Promise((r) => setTimeout(r, 400));
+  const cancelado = await pedir<{ datos: Solicitud; toast: string }>(
+    'POST',
+    `/requests/${tresHoras.cuerpo.datos.id}/cancel`,
+    { token: camila },
+  );
+  assert.equal(cancelado.estado, 200, JSON.stringify(cancelado.cuerpo));
+
+  const empujado = await escuchando;
+  assert.equal(empujado.conecto, true, empujado.motivo ?? 'no llegó el evento');
+  assert.deepEqual(empujado.recibido, {
+    tipo: 'solicitud',
+    solicitudId: tresHoras.cuerpo.datos.id,
+  });
+  paso('y el servidor le empuja el evento de la solicitud que acaba de cambiar');
 
   // ── Registrar una mascota con exactamente lo que manda la app ────────────
   // Este caso no existía y por eso se escapó: la app devuelve la etiqueta que

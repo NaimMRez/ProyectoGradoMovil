@@ -2,6 +2,9 @@ import { io, type Socket } from 'socket.io-client';
 // Desde `config` y no desde `client`: importar `client` aquí cerraría un ciclo
 // con el adaptador mock, que es quien emite estos eventos.
 import { USAR_MOCK, URL_BASE } from './config';
+// `http` sí se puede importar: no conoce a este módulo, así que no hay ciclo.
+// El socket se autentica con el mismo JWT que la API, y el token vive ahí.
+import { cargarToken } from './http';
 
 /**
  * Tiempo real.
@@ -34,7 +37,12 @@ export type EventoTiempoReal =
 type Escucha = (evento: EventoTiempoReal) => void;
 
 type Transporte = {
-  conectar: (usuarioId: string) => void;
+  /**
+   * No recibe el id del usuario: **quién eres lo dice el token**, y lo lee el
+   * servidor del JWT. La firma anterior lo pedía como argumento, que es
+   * justamente lo que hizo creer que mandarlo bastaba para autenticarse.
+   */
+  conectar: () => void;
   desconectar: () => void;
   suscribir: (escucha: Escucha) => () => void;
 };
@@ -63,19 +71,42 @@ let socket: Socket | null = null;
 const escuchasSocket = new Set<Escucha>();
 
 const transporteSocket: Transporte = {
-  conectar: (usuarioId) => {
+  conectar: () => {
     if (socket?.connected) return;
 
     // `URL_BASE` acaba en /api; el socket vive en la raíz del servidor.
     socket = io(URL_BASE.replace(/\/api\/?$/, ''), {
       transports: ['websocket'],
-      auth: { usuarioId },
+      /**
+       * **El mismo JWT que la API.** Antes aquí iba `{ usuarioId }`, y el
+       * servidor rechazaba la conexión entera con "Falta el token": el socket
+       * no funcionó nunca contra el backend real, y con él no funcionaban el
+       * chat en vivo, las notificaciones ni el recorrido del paseo. Se veía
+       * como "la pantalla sólo se actualiza al entrar y salir", porque lo que
+       * refrescaba era React Query al montar, no el servidor empujando.
+       *
+       * Va como función y no como objeto a propósito: socket.io guarda el
+       * objeto una sola vez, y la función se vuelve a llamar en **cada**
+       * reconexión. Así un token que cambió entre medias —otra sesión, otra
+       * cuenta— se manda actualizado en vez de reintentar para siempre con el
+       * viejo.
+       */
+      auth: (cb) => {
+        void cargarToken().then((token) => cb({ token }));
+      },
       // Sin esto, una app que vuelve del segundo plano tras perder cobertura se
       // queda muda para siempre y el usuario no ve mensajes nuevos hasta que la
       // reinicia.
       reconnection: true,
       reconnectionDelay: 1000,
       reconnectionDelayMax: 8000,
+    });
+
+    // Un rechazo del handshake es silencioso por defecto: el socket reintenta
+    // y la app se queda sin tiempo real sin que nada lo diga. Dejarlo en el
+    // registro es lo que habría ahorrado descubrir esto por el síntoma.
+    socket.on('connect_error', (error) => {
+      console.warn('[petgo] el socket no pudo conectar:', error.message);
     });
 
     const reenviar = (tipo: EventoTiempoReal['tipo']) => (datos: { solicitudId?: string }) => {

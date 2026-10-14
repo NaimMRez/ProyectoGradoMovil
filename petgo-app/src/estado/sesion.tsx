@@ -81,7 +81,7 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   // una cuenta que ya no es la que está usando el teléfono.
   useEffect(() => {
     if (!usuario) return;
-    tiempoReal.conectar(usuario.id);
+    tiempoReal.conectar();
     return () => tiempoReal.desconectar();
   }, [usuario]);
 
