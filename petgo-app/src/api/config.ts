@@ -56,3 +56,25 @@ function deducirUrlBase(): string {
  * la dirección fija: `export const URL_BASE = 'https://api.petgo.bo/api';`
  */
 export const URL_BASE = deducirUrlBase();
+
+/**
+ * Resuelve la ruta de una foto guardada en el servidor.
+ *
+ * El backend guarda y devuelve rutas **relativas** (`/archivos/abc.jpg`), no
+ * URLs completas, y la razón es la de arriba: en desarrollo la dirección del
+ * Mac cambia al reiniciar el router o al pasar de wifi a cable. Una URL
+ * absoluta guardada en la base quedaría apuntando a una dirección que ya no
+ * existe, y las fotos de ayer no se verían hoy.
+ *
+ * Lo que ya trae esquema se devuelve tal cual, y eso cubre dos casos que
+ * conviven: las fotos viejas, guardadas como `file:///…` del propio teléfono
+ * antes de que existiera dónde subirlas, y cualquier URL absoluta que llegue
+ * de un almacenamiento externo el día que se use uno.
+ */
+export function urlDeArchivo(ruta: string | null | undefined): string | null {
+  if (!ruta) return null;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(ruta)) return ruta;
+
+  // `URL_BASE` acaba en /api; los archivos se sirven en la raíz.
+  return `${URL_BASE.replace(/\/api\/?$/, '')}${ruta}`;
+}

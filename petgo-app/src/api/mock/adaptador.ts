@@ -893,6 +893,19 @@ const TARIFA_MOCK: Tarifa = {
   redondeoBs: 5,
 };
 
+/**
+ * Subir una foto, en el adaptador.
+ *
+ * Devuelve la propia URI local sin tocar nada. No es una simulación perezosa:
+ * en modo simulado no hay servidor donde poner el archivo, y la URI local **sí
+ * funciona** para el único caso que el adaptador puede demostrar, que es ver la
+ * foto en el mismo teléfono que la eligió. Lo que no puede demostrar —que la
+ * foto llegue al otro aparato— tampoco podía antes, porque no hay red en medio.
+ */
+export async function subirFoto(base64: string): Promise<{ ruta: string }> {
+  return esperar({ ruta: `data:image/jpeg;base64,${base64}` }, 200);
+}
+
 export async function obtenerTarifa(): Promise<Tarifa> {
   return esperar(TARIFA_MOCK, 60);
 }

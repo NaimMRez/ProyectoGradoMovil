@@ -10,6 +10,8 @@ import { rutasSolicitudes } from './modules/requests/requests.routes.js';
 import { rutasIntereses } from './modules/interests/interests.routes.js';
 import { rutasRecorrido } from './modules/tracking/tracking.routes.js';
 import { rutasTarifa } from './modules/tariff/tariff.routes.js';
+import { rutasArchivos } from './modules/uploads/uploads.routes.js';
+import { CARPETA_ARCHIVOS, RUTA_PUBLICA_ARCHIVOS } from './lib/archivos.js';
 import { rutasMensajes } from './modules/messages/messages.routes.js';
 import { rutasNotificaciones } from './modules/notifications/notifications.routes.js';
 
@@ -46,8 +48,29 @@ export function crearApp() {
   app.use('/api/requests', rutasSolicitudes);
 
   app.use('/api/tariff', rutasTarifa);
+  app.use('/api/uploads', rutasArchivos);
   app.use('/api/conversations', rutasMensajes);
   app.use('/api/notifications', rutasNotificaciones);
+
+  /**
+   * Las fotos, como estáticos y **fuera de `/api`**.
+   *
+   * Sin sesión a propósito: una etiqueta `<Image>` del teléfono no manda la
+   * cabecera de autorización, así que una foto detrás del middleware de sesión
+   * no se vería nunca. Los nombres son uuid aleatorios, que es lo que hace que
+   * no se puedan adivinar — el mismo criterio con el que cualquier servicio
+   * sirve adjuntos por enlace.
+   */
+  app.use(
+    RUTA_PUBLICA_ARCHIVOS,
+    express.static(CARPETA_ARCHIVOS, {
+      // Un uuid nunca se reutiliza, así que el contenido de una ruta no cambia:
+      // se puede cachear para siempre y el teléfono deja de volver a pedirla.
+      immutable: true,
+      maxAge: '365d',
+      index: false,
+    }),
+  );
 
   app.use(rutaNoEncontrada);
   app.use(manejadorDeErrores);

@@ -318,6 +318,17 @@ export function avanzarEstado(
 
 /** El único camino a `finalizada`, y sólo el dueño puede recorrerlo. */
 /**
+ * Sube una imagen y devuelve su ruta en el servidor.
+ *
+ * Lo que vuelve es una ruta relativa (`/archivos/abc.jpg`) y es lo que se
+ * guarda: `urlDeArchivo` la resuelve al mostrarla contra el servidor al que la
+ * app esté hablando en ese momento. Ver el porqué en `config.ts`.
+ */
+export function subirFoto(base64: string): Promise<{ ruta: string }> {
+  return pedir<{ ruta: string }>('POST', '/uploads', { base64 });
+}
+
+/**
  * Los parámetros de la tarifa.
  *
  * Se piden una vez y la app calcula la vista previa en local, para que el

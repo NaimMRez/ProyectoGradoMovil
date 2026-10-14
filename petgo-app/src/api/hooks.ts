@@ -478,6 +478,26 @@ export function useMensajes(solicitudId: string | undefined) {
 }
 
 /**
+ * Sube una foto y devuelve su ruta.
+ *
+ * Sin toast de éxito: subir es un paso intermedio de otra acción —registrar la
+ * devolución, guardar una mascota—, y un aviso de "foto subida" sobre el aviso
+ * de la acción de verdad serían dos carteles para un solo gesto.
+ */
+export function useSubirFoto() {
+  const { mostrar } = useToast();
+
+  return useMutation({
+    mutationFn: (base64: string) => api.subirFoto(base64),
+    onError: (error) => {
+      mostrar(error instanceof ErrorApi ? error.message : 'No pudimos subir la foto', {
+        tono: 'error',
+      });
+    },
+  });
+}
+
+/**
  * Los parámetros de la tarifa.
  *
  * Se cachean largo y no se refrescan solos: una tarifa cambia cuando alguien la

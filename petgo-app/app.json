@@ -13,7 +13,9 @@
       "bundleIdentifier": "bo.edu.umss.petgo",
       "infoPlist": {
         "CADisableMinimumFrameDurationOnPhone": true,
-        "NSLocationWhenInUseUsageDescription": "PetGo usa tu ubicación para mostrarte los paseos cercanos, calcular la distancia hasta el punto de recogida y, mientras paseas, compartir el recorrido con el dueño de la mascota."
+        "NSLocationWhenInUseUsageDescription": "PetGo usa tu ubicación para mostrarte los paseos cercanos, calcular la distancia hasta el punto de recogida y, mientras paseas, compartir el recorrido con el dueño de la mascota.",
+        "NSCameraUsageDescription": "PetGo usa la cámara para que el cuidador tome la foto que prueba que devolvió la mascota a su dueño.",
+        "NSPhotoLibraryUsageDescription": "PetGo usa tus fotos para que puedas ponerle una a tu mascota y a tu perfil."
       }
     },
     "android": {
@@ -27,7 +29,8 @@
       },
       "permissions": [
         "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "ACCESS_FINE_LOCATION",
+        "CAMERA"
       ]
     },
     "web": {

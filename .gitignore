@@ -52,3 +52,6 @@ skills-lock.json
 
 # Cliente generado por Prisma. Se reconstruye con `prisma generate`.
 petgo-backend/src/generated/
+
+# Fotos subidas por los usuarios: datos, no código.
+petgo-backend/archivos/
