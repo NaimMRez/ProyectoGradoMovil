@@ -6,10 +6,10 @@ import { haceCuanto } from '../../lib/fechas.js';
 import { metrosEntre } from '../../lib/geo.js';
 import { distancia } from '../../lib/texto.js';
 import {
-  METROS_MINIMOS_ENTRE_PUNTOS,
   compartiendoUbicacion,
   exigirPuedeCompartirUbicacion,
   exigirPuedeVerRecorrido,
+  umbralDeMovimiento,
 } from '../../domain/status.js';
 import { exigirSesion, sesionDe } from '../../middleware/auth.js';
 import { paramDe, validar } from '../../middleware/validar.js';
@@ -81,7 +81,9 @@ export type Punto = LotePosiciones['puntos'][number];
  *   lote reenviado dibujaría una línea que vuelve atrás.
  * - **El temblor.** Un teléfono quieto salta unos metros en cada lectura. Un
  *   cuidador parado en un semáforo generaría un garabato y una fila por
- *   lectura, para no decir nada.
+ *   lectura, para no decir nada. El umbral no es fijo: lo pone cada lectura con
+ *   su propia precisión, así que se aprieta donde la señal es sucia y se suelta
+ *   donde es limpia. Ver `umbralDeMovimiento`.
  */
 export function depurar(
   puntos: readonly Punto[],
@@ -94,7 +96,12 @@ export function depurar(
 
   for (const punto of enOrden) {
     if (referencia && punto.medidoEn.getTime() <= referencia.medidoEn.getTime()) continue;
-    if (referencia && metrosEntre(referencia, punto) < METROS_MINIMOS_ENTRE_PUNTOS) continue;
+    if (
+      referencia &&
+      metrosEntre(referencia, punto) < umbralDeMovimiento(punto.precision)
+    ) {
+      continue;
+    }
 
     aceptados.push(punto);
     referencia = punto;

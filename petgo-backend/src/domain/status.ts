@@ -204,18 +204,40 @@ export function exigirPuedeConfirmarEntrega(
 // ── El recorrido del paseo ──────────────────────────────────────────────────
 
 /**
- * Cuánto tiene que haberse movido el GPS para que el punto cuente.
+ * El suelo del filtro de movimiento, en metros.
  *
  * Un teléfono quieto no devuelve siempre las mismas coordenadas: salta unos
- * metros a cada lectura. Sin este filtro, un cuidador parado en un semáforo
- * genera una maraña de puntos que dibuja un garabato donde no hubo movimiento,
- * y guarda una fila por lectura para no decir nada.
+ * metros a cada lectura. Sin filtro, un cuidador parado en un semáforo genera
+ * una maraña de puntos que dibuja un garabato donde no hubo movimiento, y
+ * guarda una fila por lectura para no decir nada.
  *
- * Diez metros es menos que la incertidumbre típica de una lectura urbana, así
- * que no se pierde ningún movimiento real: a paso de paseo se recorren en unos
- * ocho segundos.
+ * Es un **suelo** y no el umbral entero: el umbral de verdad lo pone cada
+ * lectura con su propia precisión, en `umbralDeMovimiento`. Cinco metros es el
+ * mínimo absoluto incluso con señal perfecta, porque por debajo de eso ningún
+ * GPS de teléfono distingue un paso de su propio ruido.
  */
-export const METROS_MINIMOS_ENTRE_PUNTOS = 10;
+export const METROS_MINIMOS_ENTRE_PUNTOS = 5;
+
+/**
+ * Cuánto tiene que haberse movido **esta** lectura para que cuente.
+ *
+ * La regla en una frase: **un movimiento menor que la incertidumbre del propio
+ * GPS no es un movimiento.** Si el teléfono dice "estoy aquí, con quince
+ * metros de error", un desplazamiento de ocho metros respecto al punto anterior
+ * cabe entero dentro de ese error y no prueba nada.
+ *
+ * Un umbral fijo tenía que elegir entre dos males: alto, y perdía movimiento
+ * real cuando la señal era buena; bajo, y grababa ruido cuando era mala.
+ * Atándolo a la precisión reportada, se aprieta solo donde la señal es sucia
+ * —entre edificios, bajo árboles— y se suelta donde es limpia, que es cuando
+ * conviene dibujar fino.
+ *
+ * Sin precisión reportada se usa el suelo: no se puede medir la duda, así que
+ * se asume la mejor y se filtra lo mínimo.
+ */
+export function umbralDeMovimiento(precision: number | null | undefined): number {
+  return Math.max(METROS_MINIMOS_ENTRE_PUNTOS, precision ?? 0);
+}
 
 /**
  * Regla 9: ¿tiene que estar compartiendo su ubicación el cuidador ahora mismo?

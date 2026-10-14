@@ -24,25 +24,42 @@ import type { LecturaGps } from '../api/tipos';
 /**
  * Cada cuánto se sube el buffer.
  *
- * Medio minuto es el canje entre dos cosas: el dueño quiere ver movimiento, y
- * cada subida es una petición con su radio encendida. A paso de paseo, treinta
- * segundos son unos cuarenta metros — media cuadra, suficiente para que la
- * línea avance de forma visible sin despertar la antena cada dos pasos.
+ * **No conviene bajarlo por debajo de lo que tarda el GPS en tener algo nuevo
+ * que decir.** Subir cada dos segundos no haría que el dueño viera más: la
+ * mayoría de las vueltas encontrarían el buffer vacío, y el techo lo pone la
+ * lectura, no el envío.
+ *
+ * Diez segundos van emparejados con los diez metros de abajo: a paso de paseo
+ * eso es una lectura cada ocho segundos, así que casi cada subida lleva un
+ * punto nuevo y casi ninguna va en balde.
  */
-const INTERVALO_SUBIDA_MS = 30_000;
+const INTERVALO_SUBIDA_MS = 10_000;
 
 /**
  * Cuánto tiene que haber caminado para que el GPS avise.
  *
  * Es el filtro más barato de todos, porque lo aplica el sistema operativo antes
  * de despertar a la app: un cuidador parado en un semáforo no genera lecturas
- * en vez de generarlas para que el servidor las tire. Veinte metros es el doble
- * del mínimo que exige el servidor, así que lo que llega ya pasa su filtro.
+ * en vez de generarlas para que el servidor las tire.
+ *
+ * **Éste es el número que de verdad decide cuán fluida se ve la línea**, y el
+ * único que se paga en batería: cuanto más corto, más tiempo trabaja el chip
+ * del GPS. Diez metros son unos ocho segundos a paso de paseo.
+ *
+ * Por debajo de diez no merece la pena bajarlo: ahí ya se entra en el margen de
+ * error del propio GPS, y el servidor descartaría esas lecturas por no poder
+ * distinguirlas de su ruido.
  */
-const METROS_ENTRE_LECTURAS = 20;
+const METROS_ENTRE_LECTURAS = 10;
 
-/** Y un suelo de tiempo, para que una señal que salta no inunde el buffer. */
-const MS_ENTRE_LECTURAS = 10_000;
+/**
+ * Y un suelo de tiempo, para que una señal que salta no inunde el buffer.
+ *
+ * Cinco segundos y no diez porque **iOS ignora este parámetro**: allí sólo
+ * cuenta la distancia. Con el suelo en diez, Android iba más lento que iOS sin
+ * ningún motivo, y la misma app se comportaba distinto en cada teléfono.
+ */
+const MS_ENTRE_LECTURAS = 5_000;
 
 /**
  * Cuántas lecturas acepta el servidor por lote. Tiene que ser el mismo número.

@@ -861,14 +861,20 @@ export async function cancelarSolicitud(
 // ── El recorrido del paseo ──────────────────────────────────────────────────
 
 /**
- * Espejo de `METROS_MINIMOS_ENTRE_PUNTOS` y de `compartiendoUbicacion`.
+ * Espejo de `umbralDeMovimiento` y de `compartiendoUbicacion`.
  *
  * Están aquí y no en `estados.ts` porque son reglas del **servidor**, no del
  * cliente: la app no decide qué punto entra en el recorrido. Lo que hace este
  * adaptador es imitar al servidor, y tiene que imitarlo con los mismos números
  * — ser más permisivo es lo que ya ha escondido tres fallos en este archivo.
+ *
+ * El umbral no es fijo: un movimiento menor que la incertidumbre del propio
+ * GPS no es un movimiento, así que cada lectura trae el suyo.
  */
-const METROS_MINIMOS_ENTRE_PUNTOS = 10;
+const METROS_MINIMOS_ENTRE_PUNTOS = 5;
+
+const umbralDeMovimiento = (precision: number | null | undefined): number =>
+  Math.max(METROS_MINIMOS_ENTRE_PUNTOS, precision ?? 0);
 
 function compartiendoMock(cruda: SolicitudCruda): boolean {
   return cruda.estado === 'proceso' && !cruda.awaitingConfirmation;
@@ -917,7 +923,12 @@ export async function subirPosiciones(
 
   for (const punto of enOrden) {
     if (referencia && punto.medidoEn.getTime() <= referencia.medidoEn.getTime()) continue;
-    if (referencia && distanciaEnMetros(referencia, punto) < METROS_MINIMOS_ENTRE_PUNTOS) continue;
+    if (
+      referencia &&
+      distanciaEnMetros(referencia, punto) < umbralDeMovimiento(punto.precision)
+    ) {
+      continue;
+    }
 
     const fila = { lat: punto.lat, lng: punto.lng, medidoEn: punto.medidoEn };
     cruda.recorrido.push(fila);

@@ -28,6 +28,7 @@ import {
   compartiendoUbicacion,
   entregaPendiente,
   esTerminal,
+  umbralDeMovimiento,
   exigirParticipante,
   exigirPuedeAceptarInteresado,
   exigirPuedeCancelar,
@@ -427,6 +428,38 @@ prueba('el recorrido descarta el temblor del GPS parado', () => {
   // Y una que sí se movió de verdad pasa.
   const caminando = [...quieto, punto(AVENIDA.lat + 0.001, AVENIDA.lng, 3)];
   assert.equal(depurar(caminando, null).length, 2);
+});
+
+prueba('el umbral de movimiento sale de la precisión de cada lectura', () => {
+  // La regla: un movimiento menor que la incertidumbre del propio GPS no es un
+  // movimiento. Con quince metros de error, ocho metros caben dentro del error.
+  assert.equal(umbralDeMovimiento(15), 15);
+  assert.equal(umbralDeMovimiento(30), 30);
+
+  // Con señal buena se suelta hasta el suelo, que es el mínimo absoluto: por
+  // debajo, ningún GPS de teléfono distingue un paso de su ruido.
+  assert.equal(umbralDeMovimiento(3), METROS_MINIMOS_ENTRE_PUNTOS);
+  assert.equal(umbralDeMovimiento(0), METROS_MINIMOS_ENTRE_PUNTOS);
+
+  // Sin precisión reportada no se puede medir la duda: se asume la mejor.
+  assert.equal(umbralDeMovimiento(null), METROS_MINIMOS_ENTRE_PUNTOS);
+  assert.equal(umbralDeMovimiento(undefined), METROS_MINIMOS_ENTRE_PUNTOS);
+});
+
+prueba('con mala señal el recorrido exige moverse más', () => {
+  // Doce metros hacia el norte: ~0,000108 grados de latitud.
+  const DOCE_METROS = 0.000_108;
+  const paso = (precision: number) => [
+    { ...punto(AVENIDA.lat, AVENIDA.lng, 0), precision },
+    { ...punto(AVENIDA.lat + DOCE_METROS, AVENIDA.lng, 1), precision },
+  ];
+
+  // Con señal limpia, doce metros son movimiento y entran los dos puntos.
+  assert.equal(depurar(paso(4), null).length, 2);
+
+  // Con veinte metros de error, esos mismos doce caben dentro del ruido: el
+  // segundo punto se descarta y la línea no inventa una curva que no hubo.
+  assert.equal(depurar(paso(20), null).length, 1);
 });
 
 prueba('el recorrido ordena el lote y no vuelve atrás', () => {
