@@ -38,7 +38,7 @@ const TARJETAS: Tarjeta[] = [
     icono: 'add_location_alt',
     titulo: 'Publica solicitudes para tu mascota',
     cuerpo:
-      'Indica fecha, duración, punto de recogida y cuánto ofreces. Los cuidadores cercanos la ven al instante.',
+      'Indica fecha, duración y punto de recogida. El precio lo calcula la tarifa según el paseo, y los cuidadores cercanos la ven al instante.',
     satelites: ['pets', 'event', 'place'],
   },
   {

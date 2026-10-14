@@ -44,6 +44,7 @@ export const claves = {
   conversacion: (interesId: string) => ['conversacion', interesId] as const,
   mensajes: (solicitudId: string) => ['mensajes', solicitudId] as const,
   recorrido: (solicitudId: string) => ['recorrido', solicitudId] as const,
+  tarifa: () => ['tarifa'] as const,
 };
 
 /**
@@ -473,6 +474,25 @@ export function useMensajes(solicitudId: string | undefined) {
     // él, el transporte local sólo ve lo que hace este mismo dispositivo, así
     // que se deja un refresco lento de red de seguridad.
     refetchInterval: HAY_TIEMPO_REAL_REMOTO ? false : 8000,
+  });
+}
+
+/**
+ * Los parámetros de la tarifa.
+ *
+ * Se cachean largo y no se refrescan solos: una tarifa cambia cuando alguien la
+ * cambia en el servidor, no cada pocos minutos. Pedirla en cada montaje de la
+ * pantalla de publicar sería una petición por nada.
+ *
+ * `staleTime` infinito y no `gcTime`: si la app se reinicia se vuelve a pedir,
+ * que es lo correcto — así una tarifa nueva entra en el siguiente arranque sin
+ * necesidad de publicar una versión en la tienda.
+ */
+export function useTarifa() {
+  return useQuery({
+    queryKey: claves.tarifa(),
+    queryFn: () => api.obtenerTarifa(),
+    staleTime: Infinity,
   });
 }
 

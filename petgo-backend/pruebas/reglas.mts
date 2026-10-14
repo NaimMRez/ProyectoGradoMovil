@@ -45,6 +45,8 @@ import {
 } from '../src/domain/status.js';
 import { codigoEntrega, coincideCodigo } from '../src/lib/codigos.js';
 import { metrosEntre } from '../src/lib/geo.js';
+import { calcularPago as tarifar } from '../src/domain/tarifa.js';
+import { Tamano } from '../src/generated/prisma/enums.js';
 import { depurar, type Punto } from '../src/modules/tracking/tracking.routes.js';
 import {
   bolivianos,
@@ -362,6 +364,92 @@ prueba('el código son cuatro dígitos, ceros a la izquierda incluidos', () => {
   for (let i = 0; i < 200; i += 1) {
     assert.match(codigoEntrega(), /^\d{4}$/);
   }
+});
+
+// ── La tarifa ───────────────────────────────────────────────────────────────
+
+/**
+ * La tabla de la tarifa. **Está clavada igual en la suite de la app.**
+ *
+ * Es la red contra que las dos implementaciones se separen: el servidor calcula
+ * el precio que se guarda y la app calcula la vista previa, y si cualquiera de
+ * los dos deriva, su propia suite falla. Tener la misma regla en dos sitios ya
+ * ha escondido tres fallos en este proyecto.
+ *
+ * Los números no son inventados: la escala la ancla el propio proyecto, que ya
+ * trabajaba con Bs 25 la media hora y Bs 40 la hora, y coincide con el único
+ * precio publicado que se encontró para Cercado — unos USD 5 la hora.
+ */
+const CASOS_TARIFA: {
+  min: number;
+  perros: readonly Tamano[];
+  bs: number;
+  porque: string;
+}[] = [
+  // Un perro: base 10 + medio boliviano por minuto, redondeado a 5.
+  { min: 30, perros: [Tamano.pequeno], bs: 25, porque: 'media hora, un perro chico' },
+  { min: 30, perros: [Tamano.mediano], bs: 25, porque: 'el tamaño sólo pesa en los grandes' },
+  { min: 45, perros: [Tamano.mediano], bs: 35, porque: '32,5 redondea a 35' },
+  { min: 60, perros: [Tamano.mediano], bs: 40, porque: 'la hora, que es el caso típico' },
+  { min: 90, perros: [Tamano.mediano], bs: 55, porque: 'hora y media' },
+  { min: 120, perros: [Tamano.mediano], bs: 70, porque: 'dos horas' },
+  { min: 180, perros: [Tamano.mediano], bs: 100, porque: 'el paseo más largo que admite la barra' },
+
+  // El tamaño: plano, Bs 5 por cada grande.
+  { min: 60, perros: [Tamano.grande], bs: 45, porque: 'un grande suma 5, dure lo que dure' },
+  { min: 180, perros: [Tamano.grande], bs: 105, porque: 'y sigue sumando 5 en tres horas' },
+
+  // Perros extra: +30 % de la duración por cada uno después del primero.
+  { min: 60, perros: [Tamano.mediano, Tamano.mediano], bs: 50, porque: '40 + 12 = 52 → 50' },
+  { min: 60, perros: [Tamano.mediano, Tamano.grande], bs: 55, porque: 'los mismos 52 + 5 del grande' },
+  { min: 90, perros: [Tamano.mediano, Tamano.mediano], bs: 70, porque: '55 + 16,5 = 71,5 → 70' },
+  { min: 60, perros: [Tamano.pequeno, Tamano.pequeno, Tamano.pequeno], bs: 65, porque: 'tres chicos: 40 + 24' },
+  { min: 180, perros: [Tamano.grande, Tamano.grande, Tamano.grande], bs: 175, porque: 'el tope realista: 100 + 60 + 15' },
+];
+
+prueba('la tarifa calcula el precio de la duración, los perros y el tamaño', () => {
+  for (const caso of CASOS_TARIFA) {
+    const salida = tarifar(
+      caso.min,
+      caso.perros.map((tamano) => ({ tamano })),
+    );
+    assert.equal(
+      salida,
+      caso.bs,
+      `${caso.min} min con ${caso.perros.length} perro(s) → esperaba Bs ${caso.bs} (${caso.porque}), salió Bs ${salida}`,
+    );
+  }
+});
+
+prueba('todo precio de la tarifa es un múltiplo de 5 y crece con la duración', () => {
+  // Múltiplo de 5 porque esto se paga en efectivo: las monedas son de 1, 2 y 5.
+  // Y monótono porque un paseo más largo que otro no puede costar menos — una
+  // tarifa que se invierte en algún tramo es una tarifa que nadie puede
+  // explicar.
+  for (const perros of [1, 2, 3, 5]) {
+    const manada = Array.from({ length: perros }, () => ({ tamano: Tamano.mediano }));
+    let anterior = 0;
+    for (let min = 30; min <= 180; min += 15) {
+      const precio = tarifar(min, manada);
+      assert.equal(precio % 5, 0, `${min} min con ${perros}: Bs ${precio} no es múltiplo de 5`);
+      assert.ok(precio > anterior, `${min} min con ${perros}: Bs ${precio} no supera Bs ${anterior}`);
+      anterior = precio;
+    }
+  }
+});
+
+prueba('más perros y perros más grandes nunca abaratan el paseo', () => {
+  const uno = tarifar(60, [{ tamano: Tamano.mediano }]);
+  const dos = tarifar(60, [{ tamano: Tamano.mediano }, { tamano: Tamano.mediano }]);
+  assert.ok(dos > uno, 'dos perros tienen que costar más que uno');
+
+  const chico = tarifar(60, [{ tamano: Tamano.pequeno }]);
+  const grande = tarifar(60, [{ tamano: Tamano.grande }]);
+  assert.ok(grande > chico, 'un perro grande tiene que costar más que uno chico');
+  assert.equal(chico, tarifar(60, [{ tamano: Tamano.mediano }]), 'chico y mediano pagan igual');
+
+  // Sin mascotas no hay paseo: devuelve 0 y deja que el esquema lo rechace.
+  assert.equal(tarifar(60, []), 0);
 });
 
 // ── El recorrido del paseo ──────────────────────────────────────────────────

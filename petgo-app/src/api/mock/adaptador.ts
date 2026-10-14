@@ -34,6 +34,7 @@ import {
   NOTIFICACIONES,
   SOLICITUDES_CRUDAS,
   USUARIOS,
+  mascotasPorId,
   INTENTOS_ENTREGA_MAX,
   codigoAgotadoMock,
   entregaPendienteMock,
@@ -55,6 +56,7 @@ import {
 } from './formato';
 import { dentroDelTramo, tramoDuracion } from '../../utiles/agenda';
 import { distanciaEnMetros, origenDeBusqueda, type Punto } from '../../utiles/geo';
+import { calcularPago, type Tarifa } from '../../utiles/tarifa';
 import { emitirLocal } from '../tiempoReal';
 
 /**
@@ -474,7 +476,7 @@ export async function crearSolicitud(
     mascotaIds: string[];
     fechaHora: Date;
     duracionMin: number;
-    pagoBs: number;
+    // `pagoBs` ya no viaja: lo calcula la tarifa, igual que en el servidor.
     direccion: string;
     zona: string;
     lat: number;
@@ -485,10 +487,6 @@ export async function crearSolicitud(
   if (datos.mascotaIds.length === 0) {
     throw new ErrorApi('Selecciona al menos una mascota', 'servidor', 422);
   }
-  if (!datos.pagoBs || datos.pagoBs <= 0) {
-    throw new ErrorApi('Indica cuánto ofreces por el paseo', 'servidor', 422);
-  }
-
   contadorCodigo += 1;
   const cruda: SolicitudCruda = {
     id: nuevoId('s'),
@@ -498,7 +496,7 @@ export async function crearSolicitud(
     mascotaIds: datos.mascotaIds,
     fechaHora: datos.fechaHora,
     duracionMin: datos.duracionMin,
-    pagoBs: datos.pagoBs,
+    pagoBs: calcularPagoMock(datos.duracionMin, datos.mascotaIds),
     direccion: datos.direccion,
     zona: datos.zona,
     lat: datos.lat,
@@ -878,6 +876,31 @@ const umbralDeMovimiento = (precision: number | null | undefined): number =>
 
 function compartiendoMock(cruda: SolicitudCruda): boolean {
   return cruda.estado === 'proceso' && !cruda.awaitingConfirmation;
+}
+
+/**
+ * La tarifa, con los mismos números que el servidor.
+ *
+ * Están clavados aquí y no importados de `utiles/tarifa.ts` a propósito: ese
+ * archivo tiene la **aritmética**, no los parámetros, porque los parámetros son
+ * del servidor. Este adaptador hace de servidor, así que le toca ponerlos.
+ */
+const TARIFA_MOCK: Tarifa = {
+  baseBs: 10,
+  bsPorMinuto: 0.5,
+  extraPorPerro: 0.3,
+  extraPorGrandeBs: 5,
+  redondeoBs: 5,
+};
+
+export async function obtenerTarifa(): Promise<Tarifa> {
+  return esperar(TARIFA_MOCK, 60);
+}
+
+/** El precio de un paseo del adaptador, a partir de los ids de las mascotas. */
+function calcularPagoMock(duracionMin: number, mascotaIds: readonly string[]): number {
+  const mascotas = mascotasPorId(mascotaIds);
+  return calcularPago(TARIFA_MOCK, duracionMin, mascotas);
 }
 
 export async function obtenerRecorrido(solicitudId: string): Promise<Recorrido> {

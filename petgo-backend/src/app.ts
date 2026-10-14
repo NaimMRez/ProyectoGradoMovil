@@ -9,6 +9,7 @@ import { rutasMascotas } from './modules/pets/pets.routes.js';
 import { rutasSolicitudes } from './modules/requests/requests.routes.js';
 import { rutasIntereses } from './modules/interests/interests.routes.js';
 import { rutasRecorrido } from './modules/tracking/tracking.routes.js';
+import { rutasTarifa } from './modules/tariff/tariff.routes.js';
 import { rutasMensajes } from './modules/messages/messages.routes.js';
 import { rutasNotificaciones } from './modules/notifications/notifications.routes.js';
 
@@ -44,6 +45,7 @@ export function crearApp() {
   app.use('/api/requests', rutasRecorrido);
   app.use('/api/requests', rutasSolicitudes);
 
+  app.use('/api/tariff', rutasTarifa);
   app.use('/api/conversations', rutasMensajes);
   app.use('/api/notifications', rutasNotificaciones);
 

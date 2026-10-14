@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { router } from 'expo-router';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -9,7 +9,7 @@ import Campo from '../src/components/Campo';
 import Chip from '../src/components/Chip';
 import Icono from '../src/components/Icono';
 import Mapa, { PinUbicacion, regionCercana } from '../src/components/Mapa';
-import { CabeceraDetalle } from '../src/components/Pantalla';
+import { CabeceraDetalle, Divisor } from '../src/components/Pantalla';
 import PhotoPlaceholder from '../src/components/PhotoPlaceholder';
 import PressableScale from '../src/components/PressableScale';
 import SelectorDuracion from '../src/components/SelectorDuracion';
@@ -18,7 +18,8 @@ import { Skeleton } from '../src/components/Skeleton';
 import { useSelectorFechaHora } from '../src/components/SelectorFechaHora';
 import Texto from '../src/components/Texto';
 import EmptyState from '../src/components/EmptyState';
-import { useCrearSolicitud, useMascotas } from '../src/api/hooks';
+import { useCrearSolicitud, useMascotas, useTarifa } from '../src/api/hooks';
+import { calcularPago, desglosar } from '../src/utiles/tarifa';
 import {
   duracion as textoDuracion,
   fechaHora,
@@ -32,7 +33,6 @@ import { DIAS_MAXIMOS } from '../src/utiles/agenda';
 import type { Punto } from '../src/utiles/geo';
 
 const PASOS = ['Mascotas', 'Cuándo y cuánto', 'Ubicación'] as const;
-const PAGO_SUGERIDO = 40;
 
 /** Punto de recogida por defecto: la dirección de la dueña del seed. */
 /**
@@ -119,7 +119,6 @@ export default function Publicar() {
   // En minutos, no en la etiqueta: la barra trabaja con números y el texto lo
   // pone el formateador, que es el mismo que usa el resto de la app.
   const [duracion, setDuracion] = useState(60);
-  const [pago, setPago] = useState('');
   // Ninguno de los dos arranca con valor: el punto lo pone el dueño en el mapa
   // y la dirección la escribe él. Antes los dos venían rellenos con los datos
   // de una vivienda del seed, así que toda solicitud se publicaba en el mismo
@@ -127,6 +126,26 @@ export default function Publicar() {
   const [punto, setPunto] = useState<Punto | null>(null);
   const [direccion, setDireccion] = useState('');
   const [notas, setNotas] = useState('');
+
+  /**
+   * El precio ya no lo elige el dueño: lo pone la tarifa.
+   *
+   * Se calcula aquí sólo para mostrarlo — el que se guarda lo calcula el
+   * servidor con la misma aritmética. La vista previa existe para que la cifra
+   * se mueva al instante al arrastrar la barra de duración o marcar otra
+   * mascota; con una petición por cada arrastre iría a saltos.
+   */
+  const tarifa = useTarifa();
+  const elegidasConTamano = useMemo(
+    () => (mascotas.data ?? []).filter((m) => elegidas.includes(m.id)),
+    [elegidas, mascotas.data],
+  );
+  const precio = tarifa.data
+    ? calcularPago(tarifa.data, duracion, elegidasConTamano)
+    : null;
+  const desglose = tarifa.data
+    ? desglosar(tarifa.data, duracion, elegidasConTamano)
+    : [];
 
   const selectorFecha = useSelectorFechaHora(fecha, setFecha);
   const selectorUbicacion = useSelectorUbicacion(punto, setPunto);
@@ -152,14 +171,11 @@ export default function Publicar() {
     // cualquiera de los dos sería un registro roto.
     if (!fecha || !punto) return;
 
-    const monto = Number.parseInt(pago, 10);
-
     crear.mutate(
       {
         mascotaIds: elegidas,
         fechaHora: fecha,
         duracionMin: duracion,
-        pagoBs: monto,
         direccion: direccion.trim(),
         zona: ZONA,
         lat: punto.lat,
@@ -223,7 +239,7 @@ export default function Publicar() {
     paso === 0
       ? !faltaMascota
       : paso === 1
-        ? Boolean(fecha) && pago.trim().length > 0 && Number.parseInt(pago, 10) > 0
+        ? Boolean(fecha)
         : punto != null && direccion.trim().length > 0;
 
   const avisoRecuento =
@@ -383,45 +399,56 @@ export default function Publicar() {
               <SelectorDuracion valor={duracion} onCambio={setDuracion} />
             </View>
 
+            {/* ── El precio ────────────────────────────────────────────── */}
+            {/* Aquí había un campo para escribir el monto. Ahora el precio lo
+                pone la tarifa, así que la pantalla deja de preguntar y pasa a
+                **justificar**: el dueño perdió la decisión, y lo mínimo es que
+                entienda de dónde sale la cifra. Un precio fijo sin desglose se
+                lee como un número arbitrario, y un dueño que no lo entiende
+                sospecha de él. */}
             <View>
-              <Etiqueta>Remuneración ofrecida</Etiqueta>
+              <Etiqueta>Pago por el paseo</Etiqueta>
               <View
                 style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: espacio.xl,
                   backgroundColor: superficie.tarjeta,
                   borderWidth: 1,
                   borderColor: borde.input,
                   borderRadius: radio.xl,
                   paddingVertical: espacio.xxl,
                   paddingHorizontal: espacio['3xl'],
+                  gap: espacio.lg,
                 }}
               >
-                <Texto variante="nombre" color={verde.texto}>
-                  Bs
-                </Texto>
-                <TextInput
-                  value={pago}
-                  // El campo sólo admite dígitos: un "45,50" no tiene sentido
-                  // para un monto que se paga en efectivo y en mano.
-                  onChangeText={(v) => setPago(v.replace(/\D/g, ''))}
-                  keyboardType="number-pad"
-                  placeholder="0"
-                  placeholderTextColor={texto.inactivo}
-                  selectionColor={verde.primario}
+                {desglose.map((linea) => (
+                  <View
+                    key={linea.concepto}
+                    style={{ flexDirection: 'row', justifyContent: 'space-between' }}
+                  >
+                    <Texto variante="cuerpoS" color={texto.secundario}>
+                      {linea.concepto}
+                    </Texto>
+                    <Texto variante="cuerpoS" color={texto.medio}>
+                      {`Bs ${linea.montoBs}`}
+                    </Texto>
+                  </View>
+                ))}
+
+                {desglose.length > 1 ? <Divisor /> : null}
+
+                <View
                   style={{
-                    flex: 1,
-                    fontFamily: 'FamiljenGrotesk_600SemiBold',
-                    fontSize: 21,
-                    color: texto.principal,
-                    padding: 0,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
                   }}
-                  accessibilityLabel="Monto ofrecido en bolivianos"
-                />
-                <Texto variante="meta" color={texto.tenue}>
-                  {`Sugerido Bs ${PAGO_SUGERIDO}`}
-                </Texto>
+                >
+                  <Texto variante="nombreS" color={texto.fuerte}>
+                    Total
+                  </Texto>
+                  <Texto variante="cifraGrande" color={verde.texto}>
+                    {precio != null ? `Bs ${precio}` : '—'}
+                  </Texto>
+                </View>
               </View>
 
               <Texto
@@ -429,7 +456,8 @@ export default function Publicar() {
                 color={texto.suave}
                 style={{ marginTop: espacio.lg, lineHeight: 18 }}
               >
-                El pago se coordina y se entrega fuera de la app.
+                La tarifa es fija: depende de la duración, de cuántas mascotas
+                van y de su tamaño. El pago se entrega en efectivo al cuidador.
               </Texto>
             </View>
           </>
@@ -588,7 +616,7 @@ export default function Publicar() {
                 ['Mascotas', unirNombres(nombresElegidos) || '—'],
                 ['Fecha', fecha ? fechaHora(fecha) : '—'],
                 ['Duración', textoDuracion(duracion)],
-                ['Remuneración', pago ? `Bs ${pago}` : '—'],
+                ['Pago', precio != null ? `Bs ${precio}` : '—'],
                 ['Recogida', direccion],
               ].map(([etiqueta, valor]) => (
                 <View

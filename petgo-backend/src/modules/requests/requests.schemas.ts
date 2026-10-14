@@ -188,11 +188,10 @@ export const crearSolicitudSchema = z.object({
       `La duración va en tramos de ${DURACION_PASO} minutos`,
     ),
 
-  pagoBs: z
-    .number()
-    .int()
-    .positive('Indica cuánto ofreces por el paseo')
-    .max(10_000, 'Ese monto no parece correcto'),
+  // `pagoBs` **no se acepta**: lo calcula `domain/tarifa.ts` a partir de la
+  // duración y de las mascotas. Mientras el monto venía del cliente, nada
+  // impedía publicar un paseo de un boliviano llamando a la API directamente.
+  // Si llega en el cuerpo, Zod lo descarta por no estar en el esquema.
 
   direccion: z.string().trim().min(1, 'Indica el punto de recogida').max(200),
   zona: z.string().trim().min(1).max(80),

@@ -8,6 +8,7 @@ import {
 } from '../src/generated/prisma/enums.js';
 import { prisma } from '../src/lib/prisma.js';
 import { codigoEntrega } from '../src/lib/codigos.js';
+import { calcularPago } from '../src/domain/tarifa.js';
 
 /**
  * Datos de demostración.
@@ -299,7 +300,9 @@ async function sembrar() {
     mascotaIds: string[];
     fechaHora: Date;
     duracionMin: number;
-    pagoBs: number;
+    // `pagoBs` no se pasa: lo calcula la tarifa, igual que al publicar de
+    // verdad. Clavarlo a mano dejaría un seed que contradice al sistema —
+    // precios que ninguna solicitud nueva podría tener.
     direccion: string;
     zona: string;
     lat: number;
@@ -312,6 +315,11 @@ async function sembrar() {
     /** Lecturas del GPS del cuidador, para los paseos que ya ocurrieron. */
     recorrido?: { lat: number; lng: number; medidoEn: Date }[];
   }) {
+    const tamanos = await prisma.mascota.findMany({
+      where: { id: { in: datos.mascotaIds } },
+      select: { tamano: true },
+    });
+
     return prisma.solicitud.create({
       data: {
         codigo: datos.codigo,
@@ -319,7 +327,7 @@ async function sembrar() {
         cuidadorId: datos.cuidadorId ?? null,
         fechaHora: datos.fechaHora,
         duracionMin: datos.duracionMin,
-        pagoBs: datos.pagoBs,
+        pagoBs: calcularPago(datos.duracionMin, tamanos),
         direccion: datos.direccion,
         zona: datos.zona,
         lat: datos.lat,
@@ -358,7 +366,6 @@ async function sembrar() {
     mascotaIds: [rocco.id, luna.id],
     fechaHora: enDias(0, 17, 30),
     duracionMin: 60,
-    pagoBs: 45,
     direccion: 'Av. América #1204',
     zona: 'Sarco',
     lat: -17.383,
@@ -385,7 +392,6 @@ async function sembrar() {
     mascotaIds: [momo.id],
     fechaHora: enDias(1, 8, 0),
     duracionMin: 45,
-    pagoBs: 35,
     direccion: 'Calle Bolívar #340',
     zona: 'Centro',
     lat: -17.3935,
@@ -405,7 +411,6 @@ async function sembrar() {
     mascotaIds: [rocco.id],
     fechaHora: enDias(2, 18, 0),
     duracionMin: 60,
-    pagoBs: 40,
     direccion: 'Av. América #1204',
     zona: 'Sarco',
     lat: -17.383,
@@ -423,7 +428,6 @@ async function sembrar() {
     mascotaIds: [luna.id],
     fechaHora: enDias(-3, 10, 0),
     duracionMin: 30,
-    pagoBs: 25,
     direccion: 'Av. América #1204',
     zona: 'Sarco',
     lat: -17.383,
@@ -448,7 +452,6 @@ async function sembrar() {
     mascotaIds: [luna.id],
     fechaHora: enDias(-6, 9, 0),
     duracionMin: 45,
-    pagoBs: 30,
     direccion: 'Av. América #1204',
     zona: 'Sarco',
     lat: -17.383,
@@ -469,7 +472,6 @@ async function sembrar() {
       mascotaIds: [kira.id],
       fechaHora: enDias(1, 7, 30),
       duracionMin: 30,
-      pagoBs: 25,
       direccion: 'Calle Ladislao Cabrera #78',
       zona: 'Queru Queru',
       lat: -17.376,
@@ -484,7 +486,6 @@ async function sembrar() {
       mascotaIds: [toby.id, nala.id],
       fechaHora: enDias(1, 17, 0),
       duracionMin: 90,
-      pagoBs: 70,
       direccion: 'Av. América Este #2210',
       zona: 'Cala Cala',
       lat: -17.369,
@@ -499,7 +500,6 @@ async function sembrar() {
       mascotaIds: [bruno.id],
       fechaHora: enDias(2, 9, 0),
       duracionMin: 60,
-      pagoBs: 40,
       direccion: 'Calle Muyurina #145',
       zona: 'Muyurina',
       lat: -17.382,
@@ -513,7 +513,6 @@ async function sembrar() {
       mascotaIds: [toby.id],
       fechaHora: enDias(0, 19, 0),
       duracionMin: 45,
-      pagoBs: 30,
       direccion: 'Calle Bolívar #340',
       zona: 'Centro',
       lat: -17.3935,

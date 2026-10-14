@@ -49,6 +49,12 @@ import {
   topesDuracion,
   tramoDuracion,
 } from '../src/utiles/agenda.ts';
+import {
+  calcularPago as tarifar,
+  desglosar,
+  esGrande,
+  type Tarifa,
+} from '../src/utiles/tarifa.ts';
 
 import {
   CENTRO_CERCADO,
@@ -449,6 +455,85 @@ prueba('combinar toma el día de uno y la hora del otro, sin segundos', () => {
   assert.equal(elegido.getHours(), 17);
   assert.equal(elegido.getMinutes(), 30);
   assert.equal(elegido.getSeconds(), 0);
+});
+
+console.log('\nTarifa del paseo\n');
+
+/**
+ * **La misma tabla que la suite del backend**, caso por caso.
+ *
+ * Es la red contra que las dos implementaciones se separen: allí se calcula el
+ * precio que se guarda y aquí la vista previa que ve el dueño mientras arrastra
+ * la barra. Si cualquiera de los dos deriva, su propia suite falla.
+ *
+ * Los tamaños van como **etiqueta** y no como valor del enum, porque eso es lo
+ * que la app tiene en la mano: el serializador del backend manda "Grande", no
+ * `grande`.
+ */
+const TARIFA: Tarifa = {
+  baseBs: 10,
+  bsPorMinuto: 0.5,
+  extraPorPerro: 0.3,
+  extraPorGrandeBs: 5,
+  redondeoBs: 5,
+};
+
+const CASOS_TARIFA: { min: number; perros: string[]; bs: number; porque: string }[] = [
+  { min: 30, perros: ['Pequeño'], bs: 25, porque: 'media hora, un perro chico' },
+  { min: 30, perros: ['Mediano'], bs: 25, porque: 'el tamaño sólo pesa en los grandes' },
+  { min: 45, perros: ['Mediano'], bs: 35, porque: '32,5 redondea a 35' },
+  { min: 60, perros: ['Mediano'], bs: 40, porque: 'la hora, que es el caso típico' },
+  { min: 90, perros: ['Mediano'], bs: 55, porque: 'hora y media' },
+  { min: 120, perros: ['Mediano'], bs: 70, porque: 'dos horas' },
+  { min: 180, perros: ['Mediano'], bs: 100, porque: 'el paseo más largo de la barra' },
+  { min: 60, perros: ['Grande'], bs: 45, porque: 'un grande suma 5, dure lo que dure' },
+  { min: 180, perros: ['Grande'], bs: 105, porque: 'y sigue sumando 5 en tres horas' },
+  { min: 60, perros: ['Mediano', 'Mediano'], bs: 50, porque: '40 + 12 = 52 → 50' },
+  { min: 60, perros: ['Mediano', 'Grande'], bs: 55, porque: 'los mismos 52 + 5 del grande' },
+  { min: 90, perros: ['Mediano', 'Mediano'], bs: 70, porque: '55 + 16,5 = 71,5 → 70' },
+  { min: 60, perros: ['Pequeño', 'Pequeño', 'Pequeño'], bs: 65, porque: 'tres chicos: 40 + 24' },
+  { min: 180, perros: ['Grande', 'Grande', 'Grande'], bs: 175, porque: 'el tope: 100 + 60 + 15' },
+];
+
+prueba('la vista previa da el mismo precio que el servidor, caso por caso', () => {
+  for (const caso of CASOS_TARIFA) {
+    const salida = tarifar(TARIFA, caso.min, caso.perros.map((tamano) => ({ tamano })));
+    assert.equal(
+      salida,
+      caso.bs,
+      `${caso.min} min con ${caso.perros.length} perro(s) → esperaba Bs ${caso.bs} (${caso.porque}), salió Bs ${salida}`,
+    );
+  }
+});
+
+prueba('el tamaño grande se reconoce venga como venga escrito', () => {
+  // Llega del serializador del backend, así que es texto: conviene no depender
+  // de la caja ni del acento.
+  for (const etiqueta of ['Grande', 'grande', ' GRANDE ', 'Grande ']) {
+    assert.equal(esGrande({ tamano: etiqueta }), true, etiqueta);
+  }
+  for (const etiqueta of ['Pequeño', 'Mediano', 'mediano', '']) {
+    assert.equal(esGrande({ tamano: etiqueta }), false, etiqueta);
+  }
+});
+
+prueba('el desglose explica el precio sin inventar líneas', () => {
+  // Un perro mediano: sólo la duración, nada más que explicar.
+  const simple = desglosar(TARIFA, 60, [{ tamano: 'Mediano' }]);
+  assert.equal(simple.length, 1);
+  assert.equal(simple[0]!.montoBs, 40);
+
+  // Dos medianos: duración y el perro extra, sin línea de tamaño.
+  const dos = desglosar(TARIFA, 60, [{ tamano: 'Mediano' }, { tamano: 'Mediano' }]);
+  assert.deepEqual(dos.map((l) => l.concepto), ['1 h', '1 perro más']);
+
+  // Dos grandes: las tres líneas, y la de tamaño cuenta los dos.
+  const grandes = desglosar(TARIFA, 90, [{ tamano: 'Grande' }, { tamano: 'Grande' }]);
+  assert.deepEqual(grandes.map((l) => l.concepto), ['1 h 30 min', '1 perro más', '2 perros grandes']);
+  assert.equal(grandes.at(-1)!.montoBs, 10);
+
+  // Sin mascotas no hay nada que desglosar.
+  assert.deepEqual(desglosar(TARIFA, 60, []), []);
 });
 
 console.log(`\n${ok} comprobaciones pasaron.\n`);

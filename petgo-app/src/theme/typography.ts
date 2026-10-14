@@ -115,7 +115,7 @@ export const tipografia = {
     letterSpacing: -0.2,
   } as TextStyle,
 
-  /** Input de remuneración en el asistente. */
+  /** El total de la tarifa en el asistente de publicación. */
   cifraGrande: {
     fontFamily: T.titulo,
     fontSize: 21,

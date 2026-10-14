@@ -9,6 +9,7 @@ import {
 import { codigoSolicitud, primerNombre, unirNombres } from '../../lib/texto.js';
 import { coincideCodigo } from '../../lib/codigos.js';
 import { hora } from '../../lib/fechas.js';
+import { calcularPago } from '../../domain/tarifa.js';
 import {
   INTENTOS_ENTREGA_MAX,
   exigirPuedeCancelar,
@@ -149,13 +150,21 @@ export async function crear(
 ): Promise<Resultado<SolicitudSerializada>> {
   // Las mascotas tienen que ser suyas. Sin esta comprobación, cualquiera podría
   // publicar un paseo con el perro de otra persona.
-  const propias = await prisma.mascota.count({
+  //
+  // Se traen en vez de contarse porque ahora hacen falta sus tamaños: el precio
+  // sale de la duración, de cuántas son y de cuántas son grandes.
+  const propias = await prisma.mascota.findMany({
     where: { id: { in: datos.mascotaIds }, duenoId },
+    select: { tamano: true },
   });
 
-  if (propias !== datos.mascotaIds.length) {
+  if (propias.length !== datos.mascotaIds.length) {
     throw errorRegla('Alguna de esas mascotas no es tuya');
   }
+
+  // **El precio lo pone el servidor.** El dueño ya no lo elige: ni lo manda la
+  // app ni se acepta si lo mandara.
+  const pagoBs = calcularPago(datos.duracionMin, propias);
 
   const creada = await prisma.$transaction(async (tx) => {
     const solicitud = await tx.solicitud.create({
@@ -163,7 +172,7 @@ export async function crear(
         duenoId,
         fechaHora: datos.fechaHora,
         duracionMin: datos.duracionMin,
-        pagoBs: datos.pagoBs,
+        pagoBs,
         direccion: datos.direccion,
         zona: datos.zona,
         lat: datos.lat,

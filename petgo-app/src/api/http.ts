@@ -20,6 +20,7 @@ import {
   type Usuario,
 } from './tipos';
 import type { Punto } from '../utiles/geo';
+import type { Tarifa } from '../utiles/tarifa';
 
 /**
  * Cliente HTTP contra el backend real.
@@ -262,7 +263,7 @@ export function crearSolicitud(
     mascotaIds: string[];
     fechaHora: Date;
     duracionMin: number;
-    pagoBs: number;
+    // `pagoBs` ya no viaja: lo calcula el servidor con la tarifa.
     direccion: string;
     zona: string;
     lat: number;
@@ -316,6 +317,16 @@ export function avanzarEstado(
 }
 
 /** El único camino a `finalizada`, y sólo el dueño puede recorrerlo. */
+/**
+ * Los parámetros de la tarifa.
+ *
+ * Se piden una vez y la app calcula la vista previa en local, para que el
+ * precio se mueva al instante mientras se arrastra la barra de duración.
+ */
+export function obtenerTarifa(): Promise<Tarifa> {
+  return pedir<Tarifa>('GET', '/tariff');
+}
+
 /**
  * El recorrido del paseo. Lo ven las dos partes.
  *
