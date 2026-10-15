@@ -6,6 +6,7 @@ import type {
   Interesado,
   Mascota,
   Mensaje,
+  MetodoPago,
   Notificacion,
   Rol,
   Solicitud,
@@ -199,6 +200,8 @@ export type SolicitudCruda = {
   lng: number;
   notas: string;
   estado: EstadoServicio;
+  /** Si falta, efectivo: es lo que la app prometía antes de que hubiera opción. */
+  metodoPago?: MetodoPago;
   awaitingConfirmation: boolean;
   /**
    * Código de entrega: los cuatro dígitos que el dueño le dicta al cuidador.
@@ -634,6 +637,8 @@ export function serializarSolicitud(
     duracionEtiqueta: fmtDuracion(cruda.duracionMin),
     duracionMin: cruda.duracionMin,
     pagoEtiqueta: bolivianos(cruda.pagoBs),
+    metodoPago: cruda.metodoPago ?? 'efectivo',
+    metodoPagoEtiqueta: (cruda.metodoPago ?? 'efectivo') === 'qr' ? 'QR' : 'Efectivo',
     pagoBs: cruda.pagoBs,
     notas: cruda.notas,
     fotoUrl: mascotas[0]?.fotoUrl ?? null,

@@ -59,6 +59,29 @@ enum Tamano {
   grande
 }
 
+/// Cómo se paga el paseo. Sólo los dos medios que se usan en Bolivia.
+///
+/// No hay tarjeta a propósito: cobrar con tarjeta exige una pasarela, un
+/// contrato y una comisión por operación, y para un paseo de Bs 40 entre dos
+/// vecinos no tiene sentido. El QR es el medio normal del país — el Banco
+/// Central contó 290 millones de operaciones en octubre de 2024, frente a 6
+/// millones en 2021.
+///
+/// **El QR no se guarda en la app.** Al pagar, las dos personas están cara a
+/// cara —el perro está cambiando de manos— así que el cuidador abre su app
+/// bancaria y muestra el suyo. Guardarlo resolvería un problema que no existe,
+/// caducaría en silencio al cambiar de cuenta y dejaría identificadores
+/// bancarios almacenados a cambio de nada.
+///
+/// Lo correcto sería un QR **dinámico** con el monto dentro, generado por la
+/// plataforma, como hace Yango en Bolivia desde 2024: así nadie teclea mal la
+/// cifra. Queda fuera de alcance porque exige integrarse con QR Simple a
+/// través de un banco, que es un trámite comercial y no código.
+enum MetodoPago {
+  efectivo
+  qr
+}
+
 enum TipoNotificacion {
   interes
   confirmar
@@ -157,6 +180,11 @@ model Solicitud {
 
   notas  String         @default("")
   estado EstadoServicio @default(publicada)
+
+  /// Cómo se paga. Lo elige el dueño al publicar, y es informativo: el cuidador
+  /// lo ve antes de ofrecerse y decide. No restringe nada — un cuidador sin
+  /// cuenta bancaria simplemente no se ofrece a los paseos con QR.
+  metodoPago MetodoPago @default(efectivo) @map("metodo_pago")
 
   /// Separa "el cuidador terminó" de "el dueño cerró". Sin esta bandera la
   /// regla de confirmación del cliente no se puede expresar.

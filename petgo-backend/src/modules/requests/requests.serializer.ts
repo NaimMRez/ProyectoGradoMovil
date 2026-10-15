@@ -1,4 +1,4 @@
-import { EstadoServicio, Rol } from '../../generated/prisma/enums.js';
+import { EstadoServicio, MetodoPago, Rol } from '../../generated/prisma/enums.js';
 import { codigoAgotado, entregaPendiente } from '../../domain/status.js';
 import { serializarUsuario } from '../auth/auth.routes.js';
 import { diaRelativo, faltaPara, fechaHora, hora } from '../../lib/fechas.js';
@@ -8,6 +8,7 @@ import {
   distancia,
   distanciaLarga,
   duracion,
+  etiquetaMetodoPago,
   etiquetaSexo,
   etiquetaTamano,
   plural,
@@ -159,6 +160,7 @@ export type SolicitudFila = {
   fechaHora: Date;
   duracionMin: number;
   pagoBs: number;
+  metodoPago: MetodoPago;
   direccion: string;
   zona: string;
   lat: number;
@@ -285,6 +287,9 @@ export function serializarSolicitud(fila: SolicitudFila, opciones: OpcionesSolic
     duracionMin: fila.duracionMin,
     pagoEtiqueta: bolivianos(fila.pagoBs),
     pagoBs: fila.pagoBs,
+    metodoPago: fila.metodoPago,
+    /** "Efectivo" · "QR". */
+    metodoPagoEtiqueta: etiquetaMetodoPago(fila.metodoPago),
 
     notas: fila.notas,
     fotoUrl: mascotas[0]?.fotoUrl ?? null,

@@ -201,7 +201,15 @@ export default function DetalleSolicitud() {
           </View>
 
           <View style={{ flexDirection: 'row', gap: espacio.lg, marginTop: espacio['5xl'] }}>
-            <EstadisticaHeroe etiqueta="Pago" valor={solicitud.pagoEtiqueta} />
+            {/* La etiqueta dice **cómo** se paga, no la palabra "Pago": que el
+                recuadro muestra dinero ya se ve, y así la forma de pago queda
+                arriba —donde el cuidador decide si se ofrece— sin ocupar un
+                hueco nuevo. Para alguien sin cuenta bancaria es tan decisivo
+                como el monto. */}
+            <EstadisticaHeroe
+              etiqueta={solicitud.metodoPagoEtiqueta}
+              valor={solicitud.pagoEtiqueta}
+            />
             <EstadisticaHeroe etiqueta="Duración" valor={solicitud.duracionEtiqueta} />
             {/* El cuidador necesita saber cuán lejos está; el dueño ya sabe
                 cuántas mascotas tiene. */}

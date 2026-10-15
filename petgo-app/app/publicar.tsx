@@ -20,6 +20,7 @@ import Texto from '../src/components/Texto';
 import EmptyState from '../src/components/EmptyState';
 import { useCrearSolicitud, useMascotas, useTarifa } from '../src/api/hooks';
 import { calcularPago, desglosar } from '../src/utiles/tarifa';
+import { OPCIONES_METODO_PAGO, type MetodoPago } from '../src/api/tipos';
 import {
   duracion as textoDuracion,
   fechaHora,
@@ -119,6 +120,9 @@ export default function Publicar() {
   // En minutos, no en la etiqueta: la barra trabaja con números y el texto lo
   // pone el formateador, que es el mismo que usa el resto de la app.
   const [duracion, setDuracion] = useState(60);
+  // Efectivo por defecto: es lo que se usa en la mayoría de los paseos y lo que
+  // la app prometía antes de que hubiera opción.
+  const [metodoPago, setMetodoPago] = useState<MetodoPago>('efectivo');
   // Ninguno de los dos arranca con valor: el punto lo pone el dueño en el mapa
   // y la dirección la escribe él. Antes los dos venían rellenos con los datos
   // de una vivienda del seed, así que toda solicitud se publicaba en el mismo
@@ -176,6 +180,7 @@ export default function Publicar() {
         mascotaIds: elegidas,
         fechaHora: fecha,
         duracionMin: duracion,
+        metodoPago,
         direccion: direccion.trim(),
         zona: ZONA,
         lat: punto.lat,
@@ -457,7 +462,35 @@ export default function Publicar() {
                 style={{ marginTop: espacio.lg, lineHeight: 18 }}
               >
                 La tarifa es fija: depende de la duración, de cuántas mascotas
-                van y de su tamaño. El pago se entrega en efectivo al cuidador.
+                van y de su tamaño.
+              </Texto>
+            </View>
+
+            {/* ── Cómo se paga ─────────────────────────────────────────── */}
+            {/* Debajo del precio porque es el mismo asunto: cuánto y cómo.
+                Es informativo, no un compromiso del cuidador — él lo ve en el
+                detalle antes de ofrecerse y decide. */}
+            <View>
+              <Etiqueta>Forma de pago</Etiqueta>
+              <View style={{ flexDirection: 'row', gap: espacio.lg }}>
+                {OPCIONES_METODO_PAGO.map((opcion) => (
+                  <Chip
+                    key={opcion.valor}
+                    etiqueta={opcion.etiqueta}
+                    activo={metodoPago === opcion.valor}
+                    onPress={() => setMetodoPago(opcion.valor)}
+                  />
+                ))}
+              </View>
+
+              <Texto
+                variante="caption"
+                color={texto.suave}
+                style={{ marginTop: espacio.lg, lineHeight: 18 }}
+              >
+                {metodoPago === 'qr'
+                  ? 'Al terminar el paseo, el cuidador te mostrará el QR de su banco para que lo escanees.'
+                  : 'Le entregas el monto al cuidador al terminar el paseo.'}
               </Texto>
             </View>
           </>
@@ -616,7 +649,7 @@ export default function Publicar() {
                 ['Mascotas', unirNombres(nombresElegidos) || '—'],
                 ['Fecha', fecha ? fechaHora(fecha) : '—'],
                 ['Duración', textoDuracion(duracion)],
-                ['Pago', precio != null ? `Bs ${precio}` : '—'],
+                ['Pago', precio != null ? `Bs ${precio} · ${metodoPago === 'qr' ? 'QR' : 'Efectivo'}` : '—'],
                 ['Recogida', direccion],
               ].map(([etiqueta, valor]) => (
                 <View

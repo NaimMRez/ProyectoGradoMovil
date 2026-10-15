@@ -1,6 +1,7 @@
 import bcrypt from 'bcryptjs';
 import {
   EstadoServicio,
+  MetodoPago,
   Rol,
   Sexo,
   Tamano,
@@ -309,6 +310,8 @@ async function sembrar() {
     lng: number;
     notas?: string;
     estado: EstadoServicio;
+    /** Si no se dice, efectivo: es lo que la app prometía hasta ahora. */
+    metodoPago?: MetodoPago;
     awaitingConfirmation?: boolean;
     /** Minutos hacia atrás de cada transición, en el orden en que ocurrieron. */
     eventos: { estado: EstadoServicio; haceMin: number }[];
@@ -334,6 +337,7 @@ async function sembrar() {
         lng: datos.lng,
         notas: datos.notas ?? '',
         estado: datos.estado,
+        metodoPago: datos.metodoPago ?? MetodoPago.efectivo,
         awaitingConfirmation: datos.awaitingConfirmation ?? false,
         // El código se deduce del estado en vez de pasarse a mano, para que el
         // seed no pueda contradecir al servidor: existe exactamente cuando hay
@@ -371,6 +375,7 @@ async function sembrar() {
     lat: -17.383,
     lng: -66.175,
     notas: 'Rocco jala al inicio; llevar bolsas. Timbre 2B.',
+    metodoPago: MetodoPago.qr,
     estado: EstadoServicio.proceso,
     awaitingConfirmation: true,
     eventos: [

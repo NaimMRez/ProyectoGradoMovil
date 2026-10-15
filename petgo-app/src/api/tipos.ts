@@ -84,6 +84,21 @@ export type DatosMascota = {
  */
 export type UbicacionGuardada = { lat: number; lng: number; direccion: string };
 
+/**
+ * Cómo se paga el paseo. Sólo los dos medios que se usan en Bolivia.
+ *
+ * Sin tarjeta: para un paseo de Bs 40 entre dos vecinos, una pasarela con su
+ * comisión por operación no tiene sentido. Y **el QR no se guarda en la app**:
+ * al pagar están cara a cara, así que el cuidador muestra el de su banco.
+ */
+export type MetodoPago = 'efectivo' | 'qr';
+
+/** Lo que se le ofrece al dueño al publicar, en el orden en que se le ofrece. */
+export const OPCIONES_METODO_PAGO: { valor: MetodoPago; etiqueta: string }[] = [
+  { valor: 'efectivo', etiqueta: 'Efectivo' },
+  { valor: 'qr', etiqueta: 'QR' },
+];
+
 export type Sexo = 'Macho' | 'Hembra';
 export type Tamano = 'Pequeño' | 'Mediano' | 'Grande';
 
@@ -227,6 +242,9 @@ export type Solicitud = {
   /** "Bs 45". `pagoBs` sólo se usa para filtrar; no se pinta nunca. */
   pagoEtiqueta: string;
   pagoBs: number;
+  metodoPago: MetodoPago;
+  /** "Efectivo" · "QR". La redacta el servidor, como todas. */
+  metodoPagoEtiqueta: string;
 
   notas: string;
   fotoUrl: string | null;

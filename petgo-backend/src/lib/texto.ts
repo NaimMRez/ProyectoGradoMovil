@@ -139,6 +139,8 @@ const TAMANO: Record<string, string> = {
   mediano: 'Mediano',
   grande: 'Grande',
 };
+/** "QR" en mayúsculas: es una sigla, no una palabra. */
+const METODO_PAGO: Record<string, string> = { efectivo: 'Efectivo', qr: 'QR' };
 
 /** Los enums viajan en minúscula sin tildes; la app los pinta como vienen. */
 export const etiquetaSexo = (sexo: string): string => SEXO[sexo] ?? sexo;
@@ -170,6 +172,7 @@ const invertir = (mapa: Record<string, string>): Record<string, string> =>
 
 const SEXO_INVERSO = invertir(SEXO);
 const TAMANO_INVERSO = invertir(TAMANO);
+const METODO_PAGO_INVERSO = invertir(METODO_PAGO);
 
 /** `"Macho"` → `macho`. Lo que no reconoce lo deja pasar para que falle el enum. */
 export const valorSexo = (entrada: unknown): unknown =>
@@ -178,3 +181,13 @@ export const valorSexo = (entrada: unknown): unknown =>
 /** `"Pequeño"` → `pequeno`. */
 export const valorTamano = (entrada: unknown): unknown =>
   typeof entrada === 'string' ? (TAMANO_INVERSO[entrada.toLowerCase()] ?? entrada) : entrada;
+
+/** `"Efectivo"` → `efectivo`, `"QR"` → `qr`. */
+export const valorMetodoPago = (entrada: unknown): unknown =>
+  typeof entrada === 'string'
+    ? (METODO_PAGO_INVERSO[entrada.toLowerCase()] ?? entrada)
+    : entrada;
+
+/** `efectivo` → `"Efectivo"`. */
+export const etiquetaMetodoPago = (valor: string): string =>
+  METODO_PAGO[valor] ?? valor;

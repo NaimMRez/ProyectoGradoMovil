@@ -11,6 +11,7 @@ import {
   type LecturaGps,
   type Mascota,
   type Mensaje,
+  type MetodoPago,
   type Notificacion,
   type Recorrido,
   type Rol,
@@ -264,6 +265,7 @@ export function crearSolicitud(
     fechaHora: Date;
     duracionMin: number;
     // `pagoBs` ya no viaja: lo calcula el servidor con la tarifa.
+    metodoPago: MetodoPago;
     direccion: string;
     zona: string;
     lat: number;

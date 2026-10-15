@@ -55,8 +55,10 @@ import {
   distancia,
   distanciaLarga,
   duracion,
+  etiquetaMetodoPago,
   metaUsuario,
   plural,
+  valorMetodoPago,
   primerNombre,
   unirNombres,
 } from '../src/lib/texto.js';
@@ -746,6 +748,47 @@ prueba('la duración se dice en horas cuando pasa de una', () => {
   assert.equal(duracion(90), '1 h 30 min');
   assert.equal(duracion(120), '2 h');
   assert.equal(duracion(180), '3 h');
+});
+
+prueba('la forma de pago acepta la etiqueta de la app y el valor crudo', () => {
+  // Mismo criterio que sexo y tamaño: la app manda lo que el usuario ve, y la
+  // traducción vive en el servidor. Fue justo esta costura la que devolvió 400
+  // doce veces al registrar una mascota.
+  for (const entrada of ['Efectivo', 'efectivo', 'EFECTIVO']) {
+    assert.equal(valorMetodoPago(entrada), 'efectivo', String(entrada));
+  }
+  for (const entrada of ['QR', 'qr', 'Qr']) {
+    assert.equal(valorMetodoPago(entrada), 'qr', String(entrada));
+  }
+
+  // Lo que no reconoce lo deja pasar, para que falle el enum con su mensaje.
+  assert.equal(valorMetodoPago('tarjeta'), 'tarjeta');
+
+  // Y de vuelta, para pintarlo. "QR" en mayúsculas: es una sigla.
+  assert.equal(etiquetaMetodoPago('efectivo'), 'Efectivo');
+  assert.equal(etiquetaMetodoPago('qr'), 'QR');
+});
+
+prueba('una solicitud sin forma de pago se publica en efectivo', () => {
+  // Es la lectura correcta de lo que no se dice: hasta ahora la app prometía
+  // que el pago se entregaba en efectivo al cuidador.
+  const base = {
+    mascotaIds: ['11111111-1111-4111-8111-111111111111'],
+    fechaHora: new Date(Date.now() + 86_400_000).toISOString(),
+    duracionMin: 60,
+    direccion: 'Av. América #1204',
+    zona: 'Sarco',
+    lat: -17.383,
+    lng: -66.175,
+  };
+
+  assert.equal(crearSolicitudSchema.parse(base).metodoPago, 'efectivo');
+  assert.equal(
+    crearSolicitudSchema.parse({ ...base, metodoPago: 'QR' }).metodoPago,
+    'qr',
+  );
+  // Y una forma que no existe se rechaza.
+  assert.equal(crearSolicitudSchema.safeParse({ ...base, metodoPago: 'tarjeta' }).success, false);
 });
 
 prueba('la duración de una solicitud tiene que caer en la rejilla', () => {

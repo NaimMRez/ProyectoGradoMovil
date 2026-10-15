@@ -17,6 +17,7 @@ import {
   type Interesado,
   type Mascota,
   type Mensaje,
+  type MetodoPago,
   type LecturaGps,
   type Notificacion,
   type Recorrido,
@@ -477,6 +478,7 @@ export async function crearSolicitud(
     fechaHora: Date;
     duracionMin: number;
     // `pagoBs` ya no viaja: lo calcula la tarifa, igual que en el servidor.
+    metodoPago: MetodoPago;
     direccion: string;
     zona: string;
     lat: number;
@@ -497,6 +499,7 @@ export async function crearSolicitud(
     fechaHora: datos.fechaHora,
     duracionMin: datos.duracionMin,
     pagoBs: calcularPagoMock(datos.duracionMin, datos.mascotaIds),
+    metodoPago: datos.metodoPago,
     direccion: datos.direccion,
     zona: datos.zona,
     lat: datos.lat,

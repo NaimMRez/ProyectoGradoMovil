@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { EstadoServicio } from '../../generated/prisma/enums.js';
+import { EstadoServicio, MetodoPago } from '../../generated/prisma/enums.js';
+import { valorMetodoPago } from '../../lib/texto.js';
 import { finDelDia, inicioDelDia, proximosSieteDias } from '../../lib/fechas.js';
 
 /**
@@ -192,6 +193,13 @@ export const crearSolicitudSchema = z.object({
   // duración y de las mascotas. Mientras el monto venía del cliente, nada
   // impedía publicar un paseo de un boliviano llamando a la API directamente.
   // Si llega en el cuerpo, Zod lo descarta por no estar en el esquema.
+
+  /**
+   * Acepta la etiqueta que manda la app —"Efectivo", "QR"— y también el valor
+   * crudo. Es el mismo criterio que sexo y tamaño: la traducción entre lo que
+   * el usuario ve y lo que la base guarda vive en el servidor.
+   */
+  metodoPago: z.preprocess(valorMetodoPago, z.enum(MetodoPago)).default(MetodoPago.efectivo),
 
   direccion: z.string().trim().min(1, 'Indica el punto de recogida').max(200),
   zona: z.string().trim().min(1).max(80),

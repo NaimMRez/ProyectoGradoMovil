@@ -173,6 +173,7 @@ export async function crear(
         fechaHora: datos.fechaHora,
         duracionMin: datos.duracionMin,
         pagoBs,
+        metodoPago: datos.metodoPago,
         direccion: datos.direccion,
         zona: datos.zona,
         lat: datos.lat,
