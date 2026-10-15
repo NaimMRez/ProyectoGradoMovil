@@ -82,6 +82,21 @@ enum MetodoPago {
   qr
 }
 
+/// Quién recibió al perro al devolverlo.
+///
+/// Existe porque el dueño puede no estar. Si se fue a trabajar y el perro
+/// vuelve a las seis, alguien tiene que poder recibirlo — y el registro tiene
+/// que decir quién, no quién estaba previsto.
+///
+/// `otro` no es un caso raro que sobre: la realidad no siempre coincide con el
+/// plan, y un cuidador que le deja el perro al vecino porque no había nadie más
+/// tiene que poder decirlo. Vale más un registro honesto que uno limpio.
+enum ReceptorDevolucion {
+  dueno
+  autorizado
+  otro
+}
+
 enum TipoNotificacion {
   interes
   confirmar
@@ -201,6 +216,32 @@ model Solicitud {
   /// Nulo cuando no hay nada que entregar — antes de aceptar, y después de que
   /// el paseo arrancara.
   codigoEntrega String? @map("handover_code")
+
+  // ── La devolución: el segundo traspaso del perro ────────────────────────
+  //
+  // El cuidador la registra con una foto, dice quién recibió al perro y puede
+  // dejar un comentario. Hasta aquí el final del servicio era un botón suelto,
+  // y eso no dejaba constancia de nada.
+
+  /// Ruta de la foto en que se ve al perro entregado. Es la prueba.
+  devolucionFotoUrl String? @map("devolucion_foto_url")
+
+  /// Quién lo recibió. Nulo hasta que se registra la devolución.
+  devolucionReceptor ReceptorDevolucion? @map("devolucion_receptor")
+
+  /// El nombre de quien recibió, cuando no fue el dueño.
+  ///
+  /// Se guarda el nombre y no una referencia a la persona autorizada, a
+  /// propósito: es una **copia del momento**. Si el dueño cambia después su
+  /// contacto de respaldo, el registro tiene que seguir diciendo a quién se le
+  /// entregó el perro aquel día.
+  devolucionNombreReceptor String? @map("devolucion_nombre_receptor")
+
+  /// Lo que el cuidador quiera contarle al dueño. Opcional.
+  devolucionComentario String? @map("devolucion_comentario")
+
+  /// Cuándo se registró. Es la hora real del final del paseo.
+  devolucionEn DateTime? @map("devolucion_en")
 
   /// Cuántas veces se falló el código. Con cuatro dígitos hay diez mil
   /// combinaciones, así que sin un tope alguien podría probarlas todas; al

@@ -1,4 +1,9 @@
-import { EstadoServicio, Rol, TipoNotificacion } from '../../generated/prisma/enums.js';
+import {
+  EstadoServicio,
+  ReceptorDevolucion,
+  Rol,
+  TipoNotificacion,
+} from '../../generated/prisma/enums.js';
 import { prisma } from '../../lib/prisma.js';
 import {
   errorConflicto,
@@ -12,6 +17,7 @@ import { hora } from '../../lib/fechas.js';
 import { calcularPago } from '../../domain/tarifa.js';
 import {
   INTENTOS_ENTREGA_MAX,
+  exigirPuedeDevolver,
   exigirPuedeCancelar,
   exigirPuedeConfirmar,
   exigirPuedeConfirmarEntrega,
@@ -211,13 +217,13 @@ const ETIQUETA_MINUSCULA: Record<EstadoServicio, string> = {
 };
 
 /**
- * El cuidador avanza el estado — o marca el fin del paseo, que **no** es lo
- * mismo. En `proceso` la acción activa `awaitingConfirmation` y deja el estado
- * donde estaba: el servicio no se cierra hasta que el dueño lo confirme.
+ * El cuidador avanza el estado.
  *
- * El único avance que queda aquí es `aceptada → enCamino`, y es unilateral a
- * propósito: sólo informa. El paso a `proceso` se fue a `entregarConCodigo`,
- * porque ahí cambia de manos el perro y eso no lo decide un botón.
+ * **Ya sólo hace una cosa: `aceptada → enCamino`.** Y es unilateral a
+ * propósito, porque sólo informa. Los otros dos pasos se fueron de aquí porque
+ * los dos son traspasos del perro y los dos piden prueba: entrar en `proceso`
+ * necesita el código del dueño (`entregarConCodigo`) y terminar necesita la
+ * foto del cuidador (`registrarDevolucion`).
  */
 export async function avanzarEstado(
   id: string,
@@ -227,45 +233,6 @@ export async function avanzarEstado(
   if (!previa) throw errorNoEncontrado('No encontramos esta solicitud');
 
   const accion = resolverAccionCuidador(previa, usuarioId);
-
-  if (accion.tipo === 'terminarPaseo') {
-    const actualizada = await prisma.$transaction(async (tx) => {
-      const solicitud = await tx.solicitud.update({
-        where: { id },
-        data: { awaitingConfirmation: true },
-        include: INCLUIR_SOLICITUD,
-      });
-
-      const nombres = unirNombres(solicitud.mascotas.map((p) => p.mascota.nombre));
-      const cuidador = await tx.usuario.findUniqueOrThrow({
-        where: { id: usuarioId },
-        select: { nombre: true },
-      });
-
-      await tx.notificacion.create({
-        data: {
-          usuarioId: solicitud.duenoId,
-          tipo: TipoNotificacion.confirmar,
-          titulo: 'Confirma que el paseo terminó',
-          cuerpo: `${primerNombre(cuidador.nombre)} marcó como finalizado el paseo de ${nombres}. Confirma para cerrar el servicio.`,
-          solicitudId: id,
-        },
-      });
-
-      return solicitud;
-    });
-
-    emitirA([actualizada.duenoId], { tipo: 'notificacion' });
-    emitirA([actualizada.duenoId, actualizada.cuidadorId], {
-      tipo: 'solicitud',
-      solicitudId: id,
-    });
-
-    return {
-      datos: serializarSolicitud(actualizada, { papel: Rol.cuidador }),
-      toast: 'Marcado como terminado · esperando confirmación del dueño',
-    };
-  }
 
   const actualizada = await prisma.$transaction(async (tx) => {
     const solicitud = await tx.solicitud.update({
@@ -313,6 +280,109 @@ export async function avanzarEstado(
   return {
     datos: serializarSolicitud(actualizada, { papel: Rol.cuidador }),
     toast: `Estado actualizado a ${ETIQUETA_MINUSCULA[accion.siguiente]}`,
+  };
+}
+
+// ── La devolución del perro ─────────────────────────────────────────────────
+
+/** Lo que el cuidador manda al devolver al perro. */
+export type DatosDevolucion = {
+  fotoRuta: string;
+  receptor: ReceptorDevolucion;
+  /** Obligatorio si no lo recibió el dueño. */
+  nombreReceptor?: string | undefined;
+  comentario?: string | undefined;
+};
+
+/** Cómo se nombra a quien recibió, para la notificación y el registro. */
+const COMO_RECIBIO: Record<ReceptorDevolucion, string> = {
+  dueno: 'te lo entregó a ti',
+  autorizado: 'se lo entregó a la persona que autorizaste',
+  otro: 'se lo entregó a otra persona',
+};
+
+/**
+ * `POST /api/requests/:id/return` — el cuidador registra la devolución.
+ *
+ * Es el segundo traspaso. Antes era un botón suelto —"Marcar como terminado"—
+ * que no dejaba constancia de nada: ni de que el perro hubiera vuelto ni de a
+ * quién. Ahora pide foto y pide decir quién lo recibió, porque el dueño puede
+ * no estar cuando el perro vuelve.
+ *
+ * **No cierra el servicio.** Activa `awaitingConfirmation` y deja el estado en
+ * `proceso`; cerrarlo sigue siendo del dueño. Que su confirmación sea asíncrona
+ * es lo que hace que su ausencia no bloquee nada: confirma cuando llegue y vea
+ * la foto.
+ */
+export async function registrarDevolucion(
+  id: string,
+  usuarioId: string,
+  datos: DatosDevolucion,
+): Promise<Resultado<SolicitudSerializada>> {
+  const previa = await buscarParaReglas(id);
+  if (!previa) throw errorNoEncontrado('No encontramos esta solicitud');
+
+  exigirPuedeDevolver(previa, usuarioId);
+
+  // Sin nombre no se sabe a quién se le dejó el perro, que es justo lo que esta
+  // pantalla existe para registrar.
+  if (datos.receptor !== ReceptorDevolucion.dueno && !datos.nombreReceptor?.trim()) {
+    throw errorRegla('Dinos el nombre de quien recibió a la mascota');
+  }
+
+  const actualizada = await prisma.$transaction(async (tx) => {
+    const solicitud = await tx.solicitud.update({
+      where: { id },
+      data: {
+        awaitingConfirmation: true,
+        devolucionFotoUrl: datos.fotoRuta,
+        devolucionReceptor: datos.receptor,
+        // Copia del momento, no referencia: si el dueño cambia después su
+        // contacto de respaldo, el registro tiene que seguir diciendo a quién
+        // se le entregó el perro aquel día.
+        devolucionNombreReceptor:
+          datos.receptor === ReceptorDevolucion.dueno
+            ? null
+            : (datos.nombreReceptor?.trim() ?? null),
+        devolucionComentario: datos.comentario?.trim() || null,
+        devolucionEn: new Date(),
+      },
+      include: INCLUIR_SOLICITUD,
+    });
+
+    const nombres = unirNombres(solicitud.mascotas.map((p) => p.mascota.nombre));
+    const cuidador = await tx.usuario.findUniqueOrThrow({
+      where: { id: usuarioId },
+      select: { nombre: true },
+    });
+
+    const quien =
+      solicitud.devolucionReceptor === ReceptorDevolucion.dueno
+        ? COMO_RECIBIO.dueno
+        : `se lo entregó a ${solicitud.devolucionNombreReceptor}`;
+
+    await tx.notificacion.create({
+      data: {
+        usuarioId: solicitud.duenoId,
+        tipo: TipoNotificacion.confirmar,
+        titulo: `${primerNombre(cuidador.nombre)} devolvió a ${nombres}`,
+        cuerpo: `${quien}. Mira la foto y confirma para cerrar el servicio.`,
+        solicitudId: id,
+      },
+    });
+
+    return solicitud;
+  });
+
+  emitirA([actualizada.duenoId], { tipo: 'notificacion' });
+  emitirA([actualizada.duenoId, actualizada.cuidadorId], {
+    tipo: 'solicitud',
+    solicitudId: id,
+  });
+
+  return {
+    datos: serializarSolicitud(actualizada, { papel: Rol.cuidador }),
+    toast: 'Devolución registrada · esperando la confirmación del dueño',
   };
 }
 

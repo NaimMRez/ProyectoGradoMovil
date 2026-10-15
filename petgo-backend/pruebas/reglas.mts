@@ -18,6 +18,7 @@ import {
   DURACION_MIN,
   DURACION_PASO,
   crearSolicitudSchema,
+  devolucionSchema,
   tramoDuracion,
 } from '../src/modules/requests/requests.schemas.js';
 import {
@@ -35,6 +36,7 @@ import {
   exigirPuedeConfirmar,
   exigirPuedeCompartirUbicacion,
   exigirPuedeConfirmarEntrega,
+  exigirPuedeDevolver,
   exigirPuedeEntregar,
   exigirPuedeManifestarInteres,
   papelEn,
@@ -154,22 +156,99 @@ prueba('regla 3 · desde enCamino el botón no avanza: pide el código', () => {
   );
 });
 
-prueba('regla 4 · en proceso la acción marca el fin del paseo, no avanza', () => {
-  const accion = resolverAccionCuidador(
-    sol({ estado: EstadoServicio.proceso, cuidadorId: CUIDADOR }),
-    CUIDADOR,
+prueba('regla 4 · desde proceso tampoco hay botón: pide la devolución', () => {
+  // Era lo último que quedaba del final viejo: un toque y listo, sin constancia
+  // de que el perro hubiera vuelto ni de a quién.
+  lanza(
+    () =>
+      resolverAccionCuidador(
+        sol({ estado: EstadoServicio.proceso, cuidadorId: CUIDADOR }),
+        CUIDADOR,
+      ),
+    409,
+    'registrar la devolución con una foto',
   );
-  assert.deepEqual(accion, { tipo: 'terminarPaseo' });
+});
+
+prueba('regla 10 · la devolución la registra el cuidador, con el paseo en curso', () => {
+  const enCurso = sol({ estado: EstadoServicio.proceso, cuidadorId: CUIDADOR });
+  exigirPuedeDevolver(enCurso, CUIDADOR);
+
+  lanza(() => exigirPuedeDevolver(enCurso, DUENO), 403, 'sólo el cuidador');
+  lanza(() => exigirPuedeDevolver(enCurso, EXTRANO), 403, 'sólo el cuidador');
+
+  // Antes de empezar el paseo no hay nada que devolver.
+  for (const estado of [EstadoServicio.aceptada, EstadoServicio.enCamino]) {
+    lanza(
+      () => exigirPuedeDevolver(sol({ estado, cuidadorId: CUIDADOR }), CUIDADOR),
+      409,
+      'todavía no ha empezado',
+    );
+  }
+
+  // Ni dos veces.
+  lanza(
+    () => exigirPuedeDevolver({ ...enCurso, awaitingConfirmation: true }, CUIDADOR),
+    409,
+    'ya registraste la devolución',
+  );
+
+  // Ni después de cerrado.
+  lanza(
+    () =>
+      exigirPuedeDevolver(
+        sol({ estado: EstadoServicio.finalizada, cuidadorId: CUIDADOR }),
+        CUIDADOR,
+      ),
+    409,
+    'ya terminó',
+  );
+});
+
+prueba('la foto de la devolución sólo se acepta si la subió PetGo', () => {
+  // Con texto libre, un cliente podría guardar la URL de un servidor ajeno y la
+  // app del dueño la pintaría como si fuera la prueba del paseo.
+  const base = { receptor: 'dueno' as const };
+  const valida = '/archivos/9dd13ef7-d491-4d0f-b27d-03aae8d47fef.png';
+
+  assert.equal(devolucionSchema.safeParse({ ...base, fotoRuta: valida }).success, true);
+
+  for (const mala of [
+    'https://ajeno.com/foto.jpg',
+    '/archivos/../../etc/passwd',
+    '/archivos/cualquiera.png',
+    'file:///var/mobile/foto.jpg',
+    '',
+  ]) {
+    assert.equal(
+      devolucionSchema.safeParse({ ...base, fotoRuta: mala }).success,
+      false,
+      mala,
+    );
+  }
 });
 
 prueba('regla 5 · el cuidador nunca alcanza finalizada avanzando', () => {
-  // El único camino a `finalizada` es POST /confirm, del dueño. Desde `proceso`
-  // la acción del cuidador es terminar el paseo, no cerrar el servicio.
+  // El único camino a `finalizada` es POST /confirm, del dueño. Y el botón de
+  // avanzar ya no llega ni a `proceso` ni más allá: los dos traspasos del perro
+  // piden prueba, así que lo único que avanza con un toque es `enCamino`.
   const accion = resolverAccionCuidador(
-    sol({ estado: EstadoServicio.proceso, cuidadorId: CUIDADOR }),
+    sol({ estado: EstadoServicio.aceptada, cuidadorId: CUIDADOR }),
     CUIDADOR,
   );
-  assert.notEqual(accion.tipo, 'avanzar');
+  assert.equal(accion.siguiente, EstadoServicio.enCamino);
+  assert.notEqual(accion.siguiente, EstadoServicio.finalizada);
+
+  // Y desde `proceso` ni avanza ni cierra: lanza pidiendo la devolución.
+  lanza(
+    () =>
+      resolverAccionCuidador(
+        sol({ estado: EstadoServicio.proceso, cuidadorId: CUIDADOR }),
+        CUIDADOR,
+      ),
+    409,
+    'devolución',
+  );
 });
 
 prueba('regla 7 · con awaitingConfirmation el cuidador queda bloqueado', () => {

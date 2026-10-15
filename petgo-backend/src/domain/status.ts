@@ -22,8 +22,9 @@ import { errorConflicto, errorProhibido } from '../lib/errores.js';
  * 3. **`→ proceso` no se alcanza con un botón: hace falta el código de cuatro
  *    dígitos del dueño.** Es el primer traspaso, y el código prueba que los
  *    dos estaban ahí — no sólo que los dos estaban de acuerdo.
- * 4. Desde `proceso` el cuidador marca el fin del paseo, lo que **no** finaliza
- *    el servicio: activa `awaitingConfirmation` y deja el estado en `proceso`.
+ * 4. Desde `proceso` el cuidador **registra la devolución** —con una foto, y
+ *    diciendo quién recibió al perro—, lo que **no** finaliza el servicio:
+ *    activa `awaitingConfirmation` y deja el estado en `proceso`.
  * 5. **Sólo el dueño** cierra el servicio como `finalizada`, vía
  *    `POST /api/requests/:id/confirm`. Es el segundo traspaso.
  * 6. **Ambas partes** pueden cancelar en cualquier momento antes de un estado
@@ -34,6 +35,9 @@ import { errorConflicto, errorProhibido } from '../lib/errores.js';
  * 9. El cuidador comparte su ubicación **sólo mientras el paseo está en curso**:
  *    desde que el código abre `proceso` hasta que marca el fin. Ni antes, que
  *    todavía no tiene al perro, ni después, que el paseo acabó.
+ * 10. La devolución exige **foto**. El dueño puede no estar cuando el perro
+ *    vuelve, así que el registro dice quién lo recibió: él, la persona que
+ *    autorizó, u otra con su nombre.
  *
  * La bandera de la regla 4 existe precisamente para separar "el cuidador
  * terminó" de "el dueño cerró". Sin ella, `finalizada` querría decir dos cosas
@@ -290,12 +294,54 @@ export function exigirPuedeCompartirUbicacion(
   }
 }
 
+// ── La devolución del perro ─────────────────────────────────────────────────
+
+/**
+ * Regla 10: el cuidador registra la devolución.
+ *
+ * Es el segundo traspaso, y simétrico del primero: la entrega la prueba el
+ * código del dueño y la devolución la prueba una foto del cuidador. Lo que
+ * cambia es quién aporta la prueba, porque cambia quién tiene algo que
+ * demostrar — al empezar, que el perro salió de casa; al terminar, que volvió.
+ *
+ * No finaliza el servicio: activa `awaitingConfirmation` y deja el estado en
+ * `proceso`. Cerrarlo sigue siendo cosa del dueño, y que su confirmación sea
+ * asíncrona es justo lo que hace que su ausencia no bloquee nada — confirma
+ * cuando llegue a casa y vea la foto.
+ */
+export function exigirPuedeDevolver(
+  solicitud: SolicitudParaReglas,
+  usuarioId: string,
+): void {
+  if (papelEn(solicitud, usuarioId) !== Rol.cuidador) {
+    throw errorProhibido('Sólo el cuidador del paseo registra la devolución');
+  }
+
+  if (esTerminal(solicitud.estado)) {
+    throw errorConflicto('Este servicio ya terminó');
+  }
+
+  if (solicitud.estado !== EstadoServicio.proceso) {
+    throw errorConflicto('El paseo todavía no ha empezado');
+  }
+
+  if (solicitud.awaitingConfirmation) {
+    throw errorConflicto(
+      'Ya registraste la devolución. Falta que el dueño confirme.',
+    );
+  }
+}
+
 // ── El avance del cuidador ──────────────────────────────────────────────────
 
-/** Qué va a pasar si el cuidador pulsa su botón de avanzar. */
-export type AccionCuidador =
-  | { tipo: 'avanzar'; siguiente: EstadoServicio }
-  | { tipo: 'terminarPaseo' };
+/**
+ * Qué va a pasar si el cuidador pulsa su botón de avanzar.
+ *
+ * Ya sólo hay una posibilidad: `aceptada → enCamino`. Los otros dos pasos
+ * salieron de aquí porque los dos son traspasos del perro y los dos piden
+ * prueba — el código para empezar, la foto para terminar.
+ */
+export type AccionCuidador = { tipo: 'avanzar'; siguiente: EstadoServicio };
 
 /**
  * Resuelve la acción del cuidador, o lanza el error que corresponda.
@@ -327,9 +373,14 @@ export function resolverAccionCuidador(
     );
   }
 
-  // Regla 4: en `proceso` la acción no avanza el estado, marca el fin del paseo.
+  // Regla 4: desde `proceso` el final se registra con foto, así que tampoco hay
+  // botón aquí. Era lo que quedaba del final viejo — un toque y listo, sin
+  // constancia de que el perro hubiera vuelto ni de a quién.
   if (solicitud.estado === EstadoServicio.proceso) {
-    return { tipo: 'terminarPaseo' };
+    throw errorConflicto(
+      'Para terminar el paseo tienes que registrar la devolución con una foto',
+      'faltaDevolucion',
+    );
   }
 
   // Regla 3: el paso a `proceso` es el traspaso del perro, y ése no lo da un

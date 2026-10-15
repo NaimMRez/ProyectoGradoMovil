@@ -4,11 +4,13 @@ import { exigirSesion, sesionDe } from '../../middleware/auth.js';
 import { consultaDe, paramDe, validar } from '../../middleware/validar.js';
 import {
   codigoEntregaSchema,
+  devolucionSchema,
   crearSolicitudSchema,
   filtrosCercanasSchema,
   idSolicitudSchema,
   listaSolicitudesSchema,
   type CodigoEntrega,
+  type DatosDevolucionEntrada,
   type CrearSolicitud,
   type FiltroLista,
   type FiltrosCercanas,
@@ -115,6 +117,23 @@ rutasSolicitudes.post(
   asincrono(async (req, res) => {
     const { usuarioId } = sesionDe(req);
     res.json(await servicio.confirmarEntrega(paramDe(req, 'id'), usuarioId));
+  }),
+);
+
+/**
+ * La devolución del perro: el final del paseo, con prueba.
+ *
+ * Reemplaza al viejo "marcar como terminado", que era un toque sin constancia
+ * de nada. No cierra el servicio — eso sigue siendo del dueño.
+ */
+rutasSolicitudes.post(
+  '/:id/return',
+  validar(idSolicitudSchema, 'params'),
+  validar(devolucionSchema, 'body'),
+  asincrono(async (req, res) => {
+    const { usuarioId } = sesionDe(req);
+    const datos = req.body as DatosDevolucionEntrada;
+    res.json(await servicio.registrarDevolucion(paramDe(req, 'id'), usuarioId, datos));
   }),
 );
 

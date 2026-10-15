@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { EstadoServicio, MetodoPago } from '../../generated/prisma/enums.js';
+import {
+  EstadoServicio,
+  MetodoPago,
+  ReceptorDevolucion,
+} from '../../generated/prisma/enums.js';
 import { valorMetodoPago } from '../../lib/texto.js';
 import { finDelDia, inicioDelDia, proximosSieteDias } from '../../lib/fechas.js';
 
@@ -213,6 +217,33 @@ export const crearSolicitudSchema = z.object({
 export type CrearSolicitud = z.infer<typeof crearSolicitudSchema>;
 
 export const idSolicitudSchema = z.object({ id: z.uuid() });
+
+/**
+ * La devolución del perro: foto, quién recibió y comentario.
+ *
+ * `fotoRuta` se valida con **el patrón exacto** que produce `POST /uploads`, y
+ * no como una cadena cualquiera. Si aceptara texto libre, un cliente podría
+ * guardar la URL de un servidor ajeno, y la app del dueño la pintaría como si
+ * fuera la prueba del paseo — una imagen que controla un tercero, servida con
+ * la confianza de venir de PetGo.
+ */
+export const devolucionSchema = z.object({
+  fotoRuta: z
+    .string()
+    .regex(
+      /^\/archivos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png)$/,
+      'Esa no es una foto subida a PetGo',
+    ),
+
+  receptor: z.enum(ReceptorDevolucion),
+
+  /** Hace falta cuando no lo recibió el dueño; lo exige el servicio. */
+  nombreReceptor: z.string().trim().min(2).max(80).optional(),
+
+  comentario: z.string().trim().max(600).optional(),
+});
+
+export type DatosDevolucionEntrada = z.infer<typeof devolucionSchema>;
 
 /**
  * El código de entrega que teclea el cuidador.

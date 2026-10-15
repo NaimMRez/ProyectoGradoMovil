@@ -1,4 +1,9 @@
-import { EstadoServicio, MetodoPago, Rol } from '../../generated/prisma/enums.js';
+import {
+  EstadoServicio,
+  MetodoPago,
+  ReceptorDevolucion,
+  Rol,
+} from '../../generated/prisma/enums.js';
 import { codigoAgotado, entregaPendiente } from '../../domain/status.js';
 import { serializarUsuario } from '../auth/auth.routes.js';
 import { diaRelativo, faltaPara, fechaHora, hora } from '../../lib/fechas.js';
@@ -161,6 +166,11 @@ export type SolicitudFila = {
   duracionMin: number;
   pagoBs: number;
   metodoPago: MetodoPago;
+  devolucionFotoUrl: string | null;
+  devolucionReceptor: ReceptorDevolucion | null;
+  devolucionNombreReceptor: string | null;
+  devolucionComentario: string | null;
+  devolucionEn: Date | null;
   direccion: string;
   zona: string;
   lat: number;
@@ -313,6 +323,32 @@ export function serializarSolicitud(fila: SolicitudFila, opciones: OpcionesSolic
       'cuidador interesado',
       'cuidadores interesados',
     ),
+
+    /**
+     * La devolución, o `null` si todavía no se registró.
+     *
+     * La ven **las dos partes**, y se queda después de `finalizada`: es la
+     * constancia de que el paseo terminó y de a quién se le entregó el perro.
+     * Borrarla al cerrar el servicio sería tirar justo la prueba, y el cuidador
+     * la necesita tanto como el dueño — es lo que lo respalda si después
+     * alguien dice que el perro no volvió.
+     */
+    devolucion:
+      fila.devolucionReceptor && fila.devolucionEn
+        ? {
+            fotoUrl: fila.devolucionFotoUrl,
+            receptor: fila.devolucionReceptor,
+            /** "Te lo entregó a ti" · "Se lo entregó a María". */
+            receptorEtiqueta:
+              fila.devolucionReceptor === ReceptorDevolucion.dueno
+                ? 'Te lo entregó a ti'
+                : `Se lo entregó a ${fila.devolucionNombreReceptor ?? 'otra persona'}`,
+            nombreReceptor: fila.devolucionNombreReceptor,
+            comentario: fila.devolucionComentario,
+            /** "Hoy · 18:12". */
+            cuandoEtiqueta: fechaHora(fila.devolucionEn, ahora),
+          }
+        : null,
 
     hitos: construirHitos(
       fila.estado,
