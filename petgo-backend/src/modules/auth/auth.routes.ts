@@ -69,6 +69,9 @@ const CAMPOS_PROPIOS = {
   lat: true,
   lng: true,
   direccion: true,
+  autorizadoNombre: true,
+  autorizadoTelefono: true,
+  autorizadoRelacion: true,
 } as const;
 
 const CAMPOS_PUBLICOS = {
@@ -116,6 +119,9 @@ export type UsuarioPropio = UsuarioFila & {
   lat: number | null;
   lng: number | null;
   direccion: string | null;
+  autorizadoNombre: string | null;
+  autorizadoTelefono: string | null;
+  autorizadoRelacion: string | null;
 };
 
 /** Uno mismo, con su ubicación guardada. Nunca para la contraparte. */
@@ -128,8 +134,31 @@ function serializarMiUsuario(u: UsuarioPropio) {
       u.lat != null && u.lng != null
         ? { lat: u.lat, lng: u.lng, direccion: u.direccion ?? '' }
         : null,
+    // Igual: o hay contacto de respaldo o no hay. El nombre es el que decide —
+    // sin nombre no se puede buscar a nadie, aunque haya teléfono.
+    autorizado: u.autorizadoNombre
+      ? {
+          nombre: u.autorizadoNombre,
+          telefono: u.autorizadoTelefono ?? '',
+          relacion: u.autorizadoRelacion ?? '',
+        }
+      : null,
   };
 }
+
+/**
+ * El contacto de respaldo. `null` lo borra; omitirlo lo deja como está.
+ *
+ * El teléfono es obligatorio si se pone contacto: un nombre sin número no le
+ * sirve de nada al cuidador que llega y no encuentra a nadie.
+ */
+const autorizadoSchema = z
+  .object({
+    nombre: z.string().trim().min(2, 'Indica el nombre de la persona').max(80),
+    telefono: z.string().trim().min(6, 'Indica su número telefónico').max(24),
+    relacion: z.string().trim().max(60).default(''),
+  })
+  .nullable();
 
 /** La ubicación guardada. `null` la borra; omitirla la deja como está. */
 const ubicacionSchema = z
@@ -170,6 +199,8 @@ const perfilSchema = z.object({
     .transform((v) => v || null),
   /** Opcional: omitirla deja la guardada como está. */
   ubicacion: ubicacionSchema.optional(),
+  /** Lo mismo: omitirlo deja el guardado como está. */
+  autorizado: autorizadoSchema.optional(),
 });
 
 /**
@@ -285,7 +316,7 @@ rutasAuth.patch(
     });
     if (ocupado) throw errorConflicto('Ese correo ya está registrado');
 
-    const { ubicacion, ...resto } = datos;
+    const { ubicacion, autorizado, ...resto } = datos;
 
     const usuario = await prisma.usuario.update({
       where: { id: usuarioId },
@@ -297,6 +328,19 @@ rutasAuth.patch(
           : ubicacion === null
             ? { lat: null, lng: null, direccion: null }
             : { lat: ubicacion.lat, lng: ubicacion.lng, direccion: ubicacion.direccion }),
+        ...(autorizado === undefined
+          ? {}
+          : autorizado === null
+            ? {
+                autorizadoNombre: null,
+                autorizadoTelefono: null,
+                autorizadoRelacion: null,
+              }
+            : {
+                autorizadoNombre: autorizado.nombre,
+                autorizadoTelefono: autorizado.telefono,
+                autorizadoRelacion: autorizado.relacion,
+              }),
       },
       select: CAMPOS_PROPIOS,
     });

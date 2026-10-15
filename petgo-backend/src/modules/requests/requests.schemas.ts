@@ -205,6 +205,20 @@ export const crearSolicitudSchema = z.object({
    */
   metodoPago: z.preprocess(valorMetodoPago, z.enum(MetodoPago)).default(MetodoPago.efectivo),
 
+  /**
+   * Quién puede recibir a la mascota en **este** paseo.
+   *
+   * Omitirlo usa el del perfil; no es "nadie". Mandarlo lo reemplaza sólo para
+   * esta solicitud, para el día en que el de siempre no va a estar.
+   */
+  autorizado: z
+    .object({
+      nombre: z.string().trim().min(2, 'Indica el nombre de la persona').max(80),
+      telefono: z.string().trim().min(6, 'Indica su número telefónico').max(24),
+      relacion: z.string().trim().max(60).default(''),
+    })
+    .optional(),
+
   direccion: z.string().trim().min(1, 'Indica el punto de recogida').max(200),
   zona: z.string().trim().min(1).max(80),
 

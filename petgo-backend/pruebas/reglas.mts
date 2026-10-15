@@ -40,6 +40,7 @@ import {
   exigirPuedeEntregar,
   exigirPuedeManifestarInteres,
   papelEn,
+  puedeVerAutorizado,
   resolverAccionCuidador,
   siguienteEstado,
   tieneConversacion,
@@ -47,6 +48,7 @@ import {
 } from '../src/domain/status.js';
 import { codigoEntrega, coincideCodigo } from '../src/lib/codigos.js';
 import { metrosEntre } from '../src/lib/geo.js';
+import { resolverAutorizado } from '../src/modules/requests/requests.serializer.js';
 import { calcularPago as tarifar } from '../src/domain/tarifa.js';
 import { Tamano } from '../src/generated/prisma/enums.js';
 import { depurar, type Punto } from '../src/modules/tracking/tracking.routes.js';
@@ -531,6 +533,72 @@ prueba('más perros y perros más grandes nunca abaratan el paseo', () => {
 
   // Sin mascotas no hay paseo: devuelve 0 y deja que el esquema lo rechace.
   assert.equal(tarifar(60, []), 0);
+});
+
+// ── La persona autorizada a recibir ─────────────────────────────────────────
+
+prueba('el contacto de respaldo lo ven el dueño y el cuidador asignado', () => {
+  const ASIGNADO = 'u-cuidador';
+
+  // El dueño, siempre: es suyo.
+  assert.equal(puedeVerAutorizado(Rol.dueno, null), true);
+  assert.equal(puedeVerAutorizado(Rol.dueno, ASIGNADO), true);
+
+  // El cuidador, sólo con el paseo ya asignado.
+  assert.equal(puedeVerAutorizado(Rol.cuidador, ASIGNADO), true);
+
+  // **Y aquí estuvo el casi-fallo.** La consulta de cercanas serializa
+  // solicitudes publicadas diciendo que quien mira es un cuidador, porque el
+  // mapa es suyo. Sin la condición del cuidador asignado, el teléfono de la
+  // mamá de cualquier dueño habría viajado a todos los teléfonos que abrieran
+  // esa pestaña.
+  assert.equal(puedeVerAutorizado(Rol.cuidador, null), false);
+
+  // Y un tercero no, en ningún caso.
+  assert.equal(puedeVerAutorizado(null, ASIGNADO), false);
+  assert.equal(puedeVerAutorizado(undefined, ASIGNADO), false);
+  assert.equal(puedeVerAutorizado(null, null), false);
+});
+
+prueba('el autorizado de la solicitud gana al del perfil', () => {
+  const delPerfil = {
+    autorizadoNombre: null,
+    autorizadoTelefono: null,
+    autorizadoRelacion: null,
+    dueno: {
+      autorizadoNombre: 'Rosa',
+      autorizadoTelefono: '+591 777 11 222',
+      autorizadoRelacion: 'Mi mamá',
+    },
+  } as Parameters<typeof resolverAutorizado>[0];
+
+  // Nulo en la solicitud quiere decir "usa el del perfil", no "nadie". Si
+  // significara lo segundo, el dueño tendría que repetirlo en cada paseo.
+  assert.deepEqual(resolverAutorizado(delPerfil), {
+    nombre: 'Rosa',
+    telefono: '+591 777 11 222',
+    relacion: 'Mi mamá',
+  });
+
+  const reemplazado = {
+    ...delPerfil,
+    autorizadoNombre: 'Don Luis',
+    autorizadoTelefono: '+591 700 00 111',
+    autorizadoRelacion: 'El portero',
+  } as Parameters<typeof resolverAutorizado>[0];
+
+  assert.equal(resolverAutorizado(reemplazado)?.nombre, 'Don Luis');
+
+  // Sin ninguno de los dos, no hay contacto.
+  const ninguno = { ...delPerfil, dueno: undefined } as Parameters<typeof resolverAutorizado>[0];
+  assert.equal(resolverAutorizado(ninguno), null);
+
+  // Y el nombre es lo que decide: un teléfono suelto no sirve para buscar a nadie.
+  const soloTelefono = {
+    ...delPerfil,
+    dueno: { autorizadoNombre: null, autorizadoTelefono: '+591 777', autorizadoRelacion: '' },
+  } as Parameters<typeof resolverAutorizado>[0];
+  assert.equal(resolverAutorizado(soloTelefono), null);
 });
 
 // ── El recorrido del paseo ──────────────────────────────────────────────────

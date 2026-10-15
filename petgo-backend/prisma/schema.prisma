@@ -140,6 +140,21 @@ model Usuario {
   /// La mantiene un trigger desde lat/lng. Nunca escribir desde Prisma.
   ubicacion Unsupported("geography(Point, 4326)")?
 
+  /// Quién puede recibir a su mascota si él no está.
+  ///
+  /// Lo pone el dueño en su perfil y vale para todos sus paseos, porque lo
+  /// normal es que sea estable: la mamá, el portero, el hermano. Cada solicitud
+  /// puede llevar otro, y entonces gana el de la solicitud.
+  ///
+  /// **Tampoco viaja en la serialización pública.** Es el teléfono de un
+  /// tercero que no usa la app y que no eligió aparecer en ella: sólo lo ve el
+  /// cuidador asignado a un paseo de este dueño, que es quien va a necesitar
+  /// llamarlo.
+  autorizadoNombre   String? @map("autorizado_nombre")
+  autorizadoTelefono String? @map("autorizado_telefono")
+  /// "Mi mamá", "El portero del edificio". Para que el cuidador sepa a quién busca.
+  autorizadoRelacion String? @map("autorizado_relacion")
+
   creadoEn DateTime @default(now()) @map("created_at")
 
   mascotas         Mascota[]
@@ -200,6 +215,16 @@ model Solicitud {
   /// lo ve antes de ofrecerse y decide. No restringe nada — un cuidador sin
   /// cuenta bancaria simplemente no se ofrece a los paseos con QR.
   metodoPago MetodoPago @default(efectivo) @map("metodo_pago")
+
+  /// Quién puede recibir a la mascota en **este** paseo, si se dijo.
+  ///
+  /// Nulo quiere decir "el del perfil", no "nadie": la resolución es solicitud
+  /// primero, perfil después. Se guardan los tres campos y no una referencia al
+  /// usuario porque el autorizado no tiene cuenta — es un tercero con nombre y
+  /// teléfono, no un usuario de la app.
+  autorizadoNombre   String? @map("autorizado_nombre")
+  autorizadoTelefono String? @map("autorizado_telefono")
+  autorizadoRelacion String? @map("autorizado_relacion")
 
   /// Separa "el cuidador terminó" de "el dueño cerró". Sin esta bandera la
   /// regla de confirmación del cliente no se puede expresar.

@@ -4,7 +4,11 @@ import {
   ReceptorDevolucion,
   Rol,
 } from '../../generated/prisma/enums.js';
-import { codigoAgotado, entregaPendiente } from '../../domain/status.js';
+import {
+  codigoAgotado,
+  entregaPendiente,
+  puedeVerAutorizado,
+} from '../../domain/status.js';
 import { serializarUsuario } from '../auth/auth.routes.js';
 import { diaRelativo, faltaPara, fechaHora, hora } from '../../lib/fechas.js';
 import {
@@ -166,6 +170,9 @@ export type SolicitudFila = {
   duracionMin: number;
   pagoBs: number;
   metodoPago: MetodoPago;
+  autorizadoNombre: string | null;
+  autorizadoTelefono: string | null;
+  autorizadoRelacion: string | null;
   devolucionFotoUrl: string | null;
   devolucionReceptor: ReceptorDevolucion | null;
   devolucionNombreReceptor: string | null;
@@ -177,7 +184,11 @@ export type SolicitudFila = {
   lng: number;
   notas: string;
   mascotas: { mascota: MascotaFila }[];
-  dueno?: Parameters<typeof serializarUsuario>[0];
+  dueno?: Parameters<typeof serializarUsuario>[0] & {
+    autorizadoNombre?: string | null;
+    autorizadoTelefono?: string | null;
+    autorizadoRelacion?: string | null;
+  };
   cuidador?: Parameters<typeof serializarUsuario>[0] | null;
   eventos?: EventoFila[];
   _count?: { intereses: number };
@@ -219,6 +230,37 @@ export type OpcionesSolicitud = {
    */
   papel?: Rol | null;
 };
+
+/**
+ * Quién puede recibir a la mascota: la solicitud primero, el perfil después.
+ *
+ * Nulo en la solicitud quiere decir "usa el del perfil", no "nadie". Si
+ * significara lo segundo, el dueño tendría que repetir el mismo contacto en
+ * cada paseo que publica, y el del perfil no serviría para nada.
+ *
+ * El nombre es lo que decide que haya contacto: sin nombre no se puede buscar a
+ * nadie, aunque haya teléfono guardado.
+ */
+export function resolverAutorizado(fila: SolicitudFila) {
+  const propio = fila.autorizadoNombre
+    ? {
+        nombre: fila.autorizadoNombre,
+        telefono: fila.autorizadoTelefono ?? '',
+        relacion: fila.autorizadoRelacion ?? '',
+      }
+    : null;
+
+  if (propio) return propio;
+
+  const delDueno = fila.dueno?.autorizadoNombre;
+  return delDueno
+    ? {
+        nombre: delDueno,
+        telefono: fila.dueno?.autorizadoTelefono ?? '',
+        relacion: fila.dueno?.autorizadoRelacion ?? '',
+      }
+    : null;
+}
 
 export function serializarSolicitud(fila: SolicitudFila, opciones: OpcionesSolicitud = {}) {
   const ahora = opciones.ahora ?? new Date();
@@ -298,6 +340,22 @@ export function serializarSolicitud(fila: SolicitudFila, opciones: OpcionesSolic
     pagoEtiqueta: bolivianos(fila.pagoBs),
     pagoBs: fila.pagoBs,
     metodoPago: fila.metodoPago,
+
+    /**
+     * Quién puede recibir a la mascota si el dueño no está.
+     *
+     * Lo ven **el dueño y el cuidador asignado**, y nadie más. Es el teléfono de
+     * un tercero que no usa la app y que no eligió aparecer en ella, así que un
+     * cuidador que sólo está mirando el mapa no tiene nada que hacer con él.
+     *
+     * El `cuidadorId != null` no sobra: `cercanas` serializa solicitudes
+     * **publicadas** pasando `papel: cuidador`, porque quien consulta el mapa es
+     * un cuidador. Sin esa condición, el contacto de respaldo de cualquier dueño
+     * viajaría a todos los teléfonos que abrieran la pestaña Mapa.
+     */
+    autorizado: puedeVerAutorizado(opciones.papel, fila.cuidadorId)
+      ? resolverAutorizado(fila)
+      : null,
     /** "Efectivo" · "QR". */
     metodoPagoEtiqueta: etiquetaMetodoPago(fila.metodoPago),
 

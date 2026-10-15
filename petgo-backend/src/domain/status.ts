@@ -294,6 +294,28 @@ export function exigirPuedeCompartirUbicacion(
   }
 }
 
+/**
+ * Quién puede ver el contacto de respaldo del dueño.
+ *
+ * El dueño, y el cuidador **asignado**. Nadie más: es el teléfono de un tercero
+ * que no usa la app y que no eligió aparecer en ella, así que un cuidador que
+ * sólo está mirando el mapa no tiene nada que hacer con él. Misma regla que
+ * protege el teléfono del dueño antes de cerrar el trato.
+ *
+ * **El `cuidadorId` no sobra, y por poco.** La consulta de solicitudes cercanas
+ * serializa solicitudes *publicadas* diciendo que quien mira es un cuidador —
+ * porque lo es, el mapa es suyo. Con sólo el papel como condición, el contacto
+ * de respaldo de cualquier dueño habría viajado a todos los teléfonos que
+ * abrieran esa pestaña.
+ */
+export function puedeVerAutorizado(
+  papel: Rol | null | undefined,
+  cuidadorId: string | null,
+): boolean {
+  if (papel === Rol.dueno) return true;
+  return papel === Rol.cuidador && cuidadorId !== null;
+}
+
 // ── La devolución del perro ─────────────────────────────────────────────────
 
 /**

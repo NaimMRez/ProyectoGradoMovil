@@ -180,6 +180,10 @@ export async function crear(
         duracionMin: datos.duracionMin,
         pagoBs,
         metodoPago: datos.metodoPago,
+        // Nulo deja que gane el del perfil del dueño, resuelto al serializar.
+        autorizadoNombre: datos.autorizado?.nombre ?? null,
+        autorizadoTelefono: datos.autorizado?.telefono ?? null,
+        autorizadoRelacion: datos.autorizado?.relacion ?? null,
         direccion: datos.direccion,
         zona: datos.zona,
         lat: datos.lat,
@@ -324,9 +328,35 @@ export async function registrarDevolucion(
 
   exigirPuedeDevolver(previa, usuarioId);
 
+  /**
+   * Con `autorizado`, el nombre lo pone el servidor y no el cliente.
+   *
+   * Es quien sabe cuál es el contacto de respaldo vigente, y así el registro no
+   * depende de que la app mandara el nombre correcto. Si no hay ninguno
+   * configurado, la opción no existe y se rechaza — un "se lo entregué a la
+   * persona autorizada" sin persona autorizada no dice nada.
+   */
+  let nombreReceptor = datos.nombreReceptor?.trim() ?? '';
+
+  if (datos.receptor === ReceptorDevolucion.autorizado) {
+    const delPaseo = await prisma.solicitud.findUniqueOrThrow({
+      where: { id },
+      select: {
+        autorizadoNombre: true,
+        dueno: { select: { autorizadoNombre: true } },
+      },
+    });
+
+    nombreReceptor = delPaseo.autorizadoNombre ?? delPaseo.dueno.autorizadoNombre ?? '';
+
+    if (!nombreReceptor) {
+      throw errorRegla('Este paseo no tiene una persona autorizada para recibir');
+    }
+  }
+
   // Sin nombre no se sabe a quién se le dejó el perro, que es justo lo que esta
   // pantalla existe para registrar.
-  if (datos.receptor !== ReceptorDevolucion.dueno && !datos.nombreReceptor?.trim()) {
+  if (datos.receptor !== ReceptorDevolucion.dueno && !nombreReceptor) {
     throw errorRegla('Dinos el nombre de quien recibió a la mascota');
   }
 
@@ -341,9 +371,7 @@ export async function registrarDevolucion(
         // contacto de respaldo, el registro tiene que seguir diciendo a quién
         // se le entregó el perro aquel día.
         devolucionNombreReceptor:
-          datos.receptor === ReceptorDevolucion.dueno
-            ? null
-            : (datos.nombreReceptor?.trim() ?? null),
+          datos.receptor === ReceptorDevolucion.dueno ? null : nombreReceptor,
         devolucionComentario: datos.comentario?.trim() || null,
         devolucionEn: new Date(),
       },

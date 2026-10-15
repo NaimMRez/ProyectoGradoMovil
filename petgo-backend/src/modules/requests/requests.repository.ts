@@ -19,7 +19,18 @@ export const INCLUIR_SOLICITUD = {
   // Las dos partes, para que la app no tenga que resolverlas por su cuenta.
   // Antes el detalle las buscaba en la lista de usuarios del adaptador
   // simulado, cosa que contra el servidor real no podía funcionar.
-  dueno: { select: CAMPOS_PUBLICOS },
+  // Los tres campos del autorizado se traen además de los públicos: hacen
+  // falta para resolver el contacto de respaldo cuando la solicitud no lleva
+  // uno propio. `serializarUsuario` sólo lee los públicos, así que no se
+  // escapan al pintar la contraparte.
+  dueno: {
+    select: {
+      ...CAMPOS_PUBLICOS,
+      autorizadoNombre: true,
+      autorizadoTelefono: true,
+      autorizadoRelacion: true,
+    },
+  },
   cuidador: { select: CAMPOS_PUBLICOS },
 } satisfies Prisma.SolicitudInclude;
 
