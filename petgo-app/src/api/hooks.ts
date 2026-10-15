@@ -12,6 +12,7 @@ import {
   ErrorApi,
   type DatosMascota,
   type DatosPerfil,
+  type DatosDevolucion,
   type Filtros,
   type LecturaGps,
   type Rol,
@@ -353,6 +354,40 @@ export function useEntregarConCodigo() {
       mostrar(error instanceof ErrorApi ? error.message : 'No pudimos empezar el paseo', {
         tono: 'error',
       });
+    },
+  });
+}
+
+/**
+ * Registrar la devolución del perro.
+ *
+ * Invalida también las conversaciones porque el estado del servicio se pinta en
+ * la cabecera del chat, y la devolución lo cambia.
+ */
+export function useRegistrarDevolucion() {
+  const cliente = useQueryClient();
+  const invalidar = useInvalidarSolicitud();
+  const { mostrar } = useToast();
+
+  return useMutation({
+    mutationFn: ({
+      solicitudId,
+      datos,
+    }: {
+      solicitudId: string;
+      datos: DatosDevolucion;
+    }) => api.registrarDevolucion(solicitudId, datos),
+    onSuccess: ({ toast }, { solicitudId }) => {
+      invalidar(solicitudId);
+      void cliente.invalidateQueries({ queryKey: ['conversacion'] });
+      void cliente.invalidateQueries({ queryKey: ['conversaciones'] });
+      mostrar(toast);
+    },
+    onError: (error) => {
+      mostrar(
+        error instanceof ErrorApi ? error.message : 'No pudimos registrar la devolución',
+        { tono: 'aviso' },
+      );
     },
   });
 }

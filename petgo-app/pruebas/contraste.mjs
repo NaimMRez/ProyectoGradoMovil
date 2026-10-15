@@ -339,6 +339,21 @@ ok('el punto de "en vivo"', val('verde', 'texto'), TARJETA, 3);
 ok('el punto de recorrido cerrado', val('texto', 'atenuado'), TARJETA, 3);
 ok('el icono de abrir a pantalla completa', val('texto', 'terciario'), TARJETA, 3);
 
+console.log('── DEVOLUCIÓN DEL PERRO ──');
+// El formulario del cuidador: el hueco de la foto antes de tomarla, y los
+// textos del registro.
+ok('"Tomar la foto" sobre el gris', val('verde', 'texto'), GRIS, TEXTO_MIN);
+ok('su icono de cámara', val('verde', 'texto'), GRIS, 3);
+ok('el estado de la subida', val('texto', 'terciario'), FONDO, TEXTO_MIN);
+ok('"Tomar otra"', val('verde', 'enlace'), FONDO, TEXTO_MIN);
+// El recordatorio de qué cobrar, sobre el panel gris.
+ok('qué cobrar y cómo', val('texto', 'secundario'), GRIS, TEXTO_MIN);
+ok('su icono de apretón', val('verde', 'texto'), GRIS, 3);
+// Y la tarjeta que ve el dueño, con la prueba.
+ok('a quién se le entregó', val('texto', 'fuerte'), TARJETA, TEXTO_MIN);
+ok('cuándo', val('texto', 'terciario'), TARJETA, TEXTO_MIN);
+ok('el comentario del cuidador', val('texto', 'secundario'), TARJETA, TEXTO_MIN);
+
 console.log('── SUPERFICIES CONTRA EL FONDO DE LA APP ──');
 for (const k of ['apagada', 'hundida', 'lienzo', 'seleccion', 'pildora', 'aviso', 'destacada', 'estadistica'])
   ok(`superficie.${k}`, val('superficie', k), FONDO, SUP_MIN);

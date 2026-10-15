@@ -59,29 +59,36 @@ export function siguienteEstado(estado: EstadoServicio): EstadoServicio | null {
 /**
  * ¿Puede el cuidador avanzar el estado con un botón?
  *
- * Sólo en dos sitios: en `aceptada`, para decir que va en camino, y en
- * `proceso`, donde el botón no avanza nada sino que marca el fin del paseo
- * (ver `marcaFinDePaseo`).
+ * **Sólo en `aceptada`, para decir que va en camino.** Es el único paso que
+ * avanza con un toque, y lo es porque sólo informa: nada se arriesga al
+ * anunciar que vas para allá.
  *
- * **Desde `enCamino` no hay botón**: ahí el paso siguiente es el traspaso del
- * perro, y eso lo abre el código del dueño. Antes sí lo había, y era el agujero
- * del flujo — el cuidador declaraba por su cuenta que ya tenía el perro.
+ * Los otros dos salieron de aquí porque los dos son traspasos del perro y los
+ * dos piden prueba — entrar en `proceso` necesita el código del dueño, y
+ * terminar necesita la foto del cuidador. Mientras fueron botones, el cuidador
+ * declaraba por su cuenta que tenía el perro en la mano y que lo había
+ * devuelto.
  */
 export function cuidadorPuedeAvanzar(solicitud: Solicitud): boolean {
   if (esTerminal(solicitud.estado)) return false;
   if (solicitud.awaitingConfirmation) return false;
   if (!solicitud.cuidadorId) return false;
-  return solicitud.estado === 'aceptada' || solicitud.estado === 'proceso';
+  return solicitud.estado === 'aceptada';
 }
 
-/** En `proceso`, la acción del cuidador es terminar, no avanzar. */
-export function marcaFinDePaseo(solicitud: Solicitud): boolean {
-  return solicitud.estado === 'proceso' && !solicitud.awaitingConfirmation;
-}
-
-/** Texto del botón secundario del seguimiento, para el cuidador. */
-export function etiquetaAccionCuidador(solicitud: Solicitud): string {
-  return marcaFinDePaseo(solicitud) ? 'Marcar como terminado' : 'Actualizar estado';
+/**
+ * Al cuidador le toca registrar la devolución.
+ *
+ * El paseo está en marcha y todavía no la registró. Es el espejo de
+ * `cuidadorDebeEntregar`: los dos extremos del paseo piden prueba, y éste es el
+ * de salida.
+ */
+export function cuidadorDebeDevolver(solicitud: Solicitud): boolean {
+  return (
+    solicitud.estado === 'proceso' &&
+    !solicitud.awaitingConfirmation &&
+    Boolean(solicitud.cuidadorId)
+  );
 }
 
 /**

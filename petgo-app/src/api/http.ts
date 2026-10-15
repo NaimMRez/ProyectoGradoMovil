@@ -3,6 +3,7 @@ import { URL_BASE } from './config';
 import {
   ErrorApi,
   type Conversacion,
+  type DatosDevolucion,
   type DatosMascota,
   MENSAJE_INTERES,
   type DatosPerfil,
@@ -375,6 +376,22 @@ export function entregarConCodigo(
   return pedir<Sobre<Solicitud>>('POST', `/requests/${solicitudId}/handover`, {
     codigo,
   }).then((r) => ({ solicitud: r.datos, toast: r.toast }));
+}
+
+/**
+ * Registra la devolución del perro. El final del paseo, con prueba.
+ *
+ * La foto se sube antes, por separado, y aquí viaja su ruta. Son dos peticiones
+ * en vez de una con la imagen dentro: así el formulario puede enseñar la foto
+ * en cuanto termina de subir, sin esperar a que el resto sea válido.
+ */
+export function registrarDevolucion(
+  solicitudId: string,
+  datos: DatosDevolucion,
+): Promise<{ solicitud: Solicitud; toast: string }> {
+  return pedir<Sobre<Solicitud>>('POST', `/requests/${solicitudId}/return`, datos).then(
+    (r) => ({ solicitud: r.datos, toast: r.toast }),
+  );
 }
 
 /** El respaldo del dueño, cuando el código ya se agotó. */

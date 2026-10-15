@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { View } from 'react-native';
+import { Image } from 'expo-image';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -22,12 +23,13 @@ import {
   useSolicitud,
 } from '../../../src/api/hooks';
 import {
+  cuidadorDebeDevolver,
   cuidadorPuedeAvanzar,
   duenoPuedeConfirmar,
-  etiquetaAccionCuidador,
   hayQueMostrarEntrega,
   puedeCancelar,
 } from '../../../src/api/estados';
+import { urlDeArchivo } from '../../../src/api/config';
 import type { Hito } from '../../../src/api/tipos';
 import { useUsuario } from '../../../src/estado/sesion';
 import { ambar, borde, intencion, superficie, texto, verde } from '../../../src/theme/colors';
@@ -156,6 +158,7 @@ export default function Seguimiento() {
 
   const esperando = solicitud.awaitingConfirmation;
   const cuidadorAvanza = !esDueno && cuidadorPuedeAvanzar(solicitud);
+  const devolver = !esDueno && cuidadorDebeDevolver(solicitud);
   const puedeContactar = solicitud.hiloId !== null;
 
   return (
@@ -233,6 +236,51 @@ export default function Seguimiento() {
             tarjeta se oculta sola mientras el paseo no haya empezado. */}
         <TarjetaRecorrido solicitud={solicitud} esDueno={esDueno} />
 
+        {/* ── La devolución del perro ───────────────────────────────────── */}
+        {/* La prueba del final: la foto, a quién se le entregó y lo que el
+            cuidador tenga que contar. Se queda después de cerrar el servicio,
+            porque es la constancia — y el cuidador la necesita tanto como el
+            dueño, por si después alguien dice que el perro no volvió. */}
+        {solicitud.devolucion ? (
+          <Card
+            nivel="raised"
+            radioTarjeta={radio.xxl}
+            style={{ marginTop: espacio.xxl, overflow: 'hidden' }}
+          >
+            {solicitud.devolucion.fotoUrl ? (
+              <Image
+                source={{ uri: urlDeArchivo(solicitud.devolucion.fotoUrl) ?? undefined }}
+                style={{ width: '100%', height: 220, backgroundColor: superficie.hundida }}
+                contentFit="cover"
+                accessibilityLabel={`Foto de ${solicitud.mascotasEtiqueta} al ser devuelto`}
+              />
+            ) : null}
+
+            <View style={{ padding: espacio['3xl'], gap: espacio.md }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: espacio.xl }}>
+                <Icono nombre="handshake" tamano={20} color={verde.texto} />
+                <Texto variante="tituloDenso" color={texto.fuerte} style={{ flex: 1 }}>
+                  {solicitud.devolucion.receptorEtiqueta}
+                </Texto>
+              </View>
+
+              <Texto variante="meta" color={texto.terciario}>
+                {solicitud.devolucion.cuandoEtiqueta}
+              </Texto>
+
+              {solicitud.devolucion.comentario ? (
+                <Texto
+                  variante="cuerpoS"
+                  color={texto.secundario}
+                  style={{ marginTop: espacio.xs, lineHeight: 21 }}
+                >
+                  {`“${solicitud.devolucion.comentario}”`}
+                </Texto>
+              ) : null}
+            </View>
+          </Card>
+        ) : null}
+
         {/* ── Aviso de confirmación pendiente ──────────────────────────── */}
         {esperando ? (
           <Card
@@ -251,13 +299,13 @@ export default function Seguimiento() {
               <View style={{ flex: 1, gap: espacio.xs }}>
                 <Texto variante="tituloDenso" color={ambar.titulo}>
                   {esDueno
-                    ? 'El cuidador marcó el paseo como terminado'
+                    ? `${contraparte?.primerNombre ?? 'El cuidador'} devolvió a ${solicitud.mascotasEtiqueta}`
                     : 'Esperando confirmación del dueño'}
                 </Texto>
                 <Texto variante="cuerpoS" color={ambar.cuerpo} style={{ lineHeight: 21 }}>
                   {esDueno
-                    ? 'Revisa que todo esté en orden y confirma para cerrar el servicio.'
-                    : `${contraparte?.primerNombre ?? 'El dueño'} debe confirmar la finalización para cerrar el servicio.`}
+                    ? 'Mira la foto de arriba y confirma para cerrar el servicio.'
+                    : `${contraparte?.primerNombre ?? 'El dueño'} debe confirmar la devolución para cerrar el servicio.`}
                 </Texto>
               </View>
             </View>
@@ -301,7 +349,7 @@ export default function Seguimiento() {
             el asignado y que no esté esperando la confirmación. Atarlos a un
             mismo dato hacía que el fallo de uno se llevara al otro por
             delante. */}
-        {puedeContactar || cuidadorAvanza ? (
+        {puedeContactar || cuidadorAvanza || devolver ? (
           <View style={{ flexDirection: 'row', gap: espacio.lg, marginTop: espacio['5xl'] }}>
             {puedeContactar ? (
               <Button
@@ -313,11 +361,24 @@ export default function Seguimiento() {
             ) : null}
             {cuidadorAvanza ? (
               <Button
-                titulo={etiquetaAccionCuidador(solicitud)}
+                titulo="Actualizar estado"
                 variante="secundario"
                 cargando={avanzar.isPending}
                 haptico="medio"
                 onPress={() => avanzar.mutate(solicitud.id)}
+                style={{ flex: 1 }}
+              />
+            ) : null}
+            {/* El final del paseo. Abre pantalla en vez de resolverse aquí
+                porque pide una foto, una elección y un texto: es un formulario,
+                no un toque. Antes sí era un toque, y por eso el final del
+                servicio no dejaba constancia de nada. */}
+            {devolver ? (
+              <Button
+                titulo="Devolver la mascota"
+                variante="secundario"
+                haptico="medio"
+                onPress={() => router.push(`/solicitud/${solicitud.id}/devolucion`)}
                 style={{ flex: 1 }}
               />
             ) : null}

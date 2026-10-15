@@ -1,8 +1,8 @@
 import {
+  cuidadorDebeDevolver,
   cuidadorPuedeAvanzar,
   duenoPuedeConfirmar,
   esTerminal,
-  marcaFinDePaseo,
   puedeCancelar,
   siguienteEstado,
 } from '../estados';
@@ -17,6 +17,7 @@ import {
   type Interesado,
   type Mascota,
   type Mensaje,
+  type DatosDevolucion,
   type MetodoPago,
   type LecturaGps,
   type Notificacion,
@@ -622,7 +623,7 @@ export async function avanzarEstado(
   if (cruda.estado === 'finalizada') {
     throw new ErrorApi('El servicio ya está finalizado', 'servidor', 409);
   }
-  // El mismo mensaje que el servidor, palabra por palabra: si el adaptador
+  // Los mismos mensajes que el servidor, palabra por palabra: si el adaptador
   // dijera otra cosa, la pantalla se probaría contra un texto que en el
   // teléfono no aparece.
   if (cruda.estado === 'enCamino') {
@@ -632,29 +633,15 @@ export async function avanzarEstado(
       409,
     );
   }
+  if (cruda.estado === 'proceso') {
+    throw new ErrorApi(
+      'Para terminar el paseo tienes que registrar la devolución con una foto',
+      'servidor',
+      409,
+    );
+  }
   if (!cuidadorPuedeAvanzar(vista)) {
     throw new ErrorApi('No puedes avanzar este servicio ahora', 'servidor', 409);
-  }
-
-  if (marcaFinDePaseo(vista)) {
-    // El paseo terminó, el servicio no. Sólo el dueño lo cierra.
-    cruda.awaitingConfirmation = true;
-
-    bd.notificaciones.unshift({
-      id: nuevoId('n'),
-      tipo: 'confirmar',
-      titulo: 'Confirma que el paseo terminó',
-      cuerpo: `${usuario(cruda.cuidadorId!).primerNombre} marcó como finalizado el paseo. Confirma para cerrar el servicio.`,
-      horaEtiqueta: 'Ahora',
-      leida: false,
-      solicitudId,
-      accionEtiqueta: 'Confirmar',
-    });
-
-    return esperar({
-      solicitud: serializarSolicitud(cruda, { interesados: contarIntereses(solicitudId) }),
-      toast: 'Marcado como terminado · esperando confirmación del dueño',
-    });
   }
 
   const siguiente = siguienteEstado(cruda.estado);
@@ -758,6 +745,67 @@ export async function entregarConCodigo(
   return esperar({
     solicitud: vista,
     toast: `Paseo iniciado · ${vista.mascotasEtiqueta} ya están contigo`,
+  });
+}
+
+/**
+ * `POST /api/requests/:id/return` en el adaptador.
+ *
+ * Mismas reglas y mismos mensajes que el servidor, incluida la validación de la
+ * ruta de la foto: ser más permisivo aquí es lo que ya ha escondido tres fallos
+ * en este archivo.
+ */
+export async function registrarDevolucion(
+  solicitudId: string,
+  datos: DatosDevolucion,
+): Promise<{ solicitud: Solicitud; toast: string }> {
+  const cruda = buscarSolicitud(solicitudId);
+  const vista = serializarSolicitud(cruda);
+
+  if (!cuidadorDebeDevolver(vista)) {
+    throw new ErrorApi(
+      cruda.awaitingConfirmation
+        ? 'Ya registraste la devolución. Falta que el dueño confirme.'
+        : 'El paseo todavía no ha empezado',
+      'servidor',
+      409,
+    );
+  }
+
+  if (datos.receptor !== 'dueno' && !datos.nombreReceptor?.trim()) {
+    throw new ErrorApi('Dinos el nombre de quien recibió a la mascota', 'servidor', 422);
+  }
+
+  cruda.awaitingConfirmation = true;
+  cruda.devolucion = {
+    fotoUrl: datos.fotoRuta,
+    receptor: datos.receptor,
+    nombreReceptor:
+      datos.receptor === 'dueno' ? null : (datos.nombreReceptor?.trim() ?? null),
+    comentario: datos.comentario?.trim() || null,
+    cuandoEtiqueta: fechaHora(new Date()),
+  };
+
+  const nombres = serializarSolicitud(cruda).mascotasEtiqueta;
+  const quien =
+    datos.receptor === 'dueno'
+      ? 'te lo entregó a ti'
+      : `se lo entregó a ${cruda.devolucion.nombreReceptor}`;
+
+  bd.notificaciones.unshift({
+    id: nuevoId('n'),
+    tipo: 'confirmar',
+    titulo: `${usuario(cruda.cuidadorId!).primerNombre} devolvió a ${nombres}`,
+    cuerpo: `${quien}. Mira la foto y confirma para cerrar el servicio.`,
+    horaEtiqueta: 'Ahora',
+    leida: false,
+    solicitudId,
+    accionEtiqueta: 'Confirmar',
+  });
+
+  return esperar({
+    solicitud: serializarSolicitud(cruda, { interesados: contarIntereses(solicitudId) }),
+    toast: 'Devolución registrada · esperando la confirmación del dueño',
   });
 }
 

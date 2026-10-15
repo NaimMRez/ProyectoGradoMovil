@@ -8,6 +8,7 @@ import type {
   Mensaje,
   MetodoPago,
   Notificacion,
+  ReceptorDevolucion,
   Rol,
   Solicitud,
   Usuario,
@@ -202,6 +203,14 @@ export type SolicitudCruda = {
   estado: EstadoServicio;
   /** Si falta, efectivo: es lo que la app prometía antes de que hubiera opción. */
   metodoPago?: MetodoPago;
+  /** La devolución, cuando el cuidador ya la registró. */
+  devolucion?: {
+    fotoUrl: string | null;
+    receptor: ReceptorDevolucion;
+    nombreReceptor: string | null;
+    comentario: string | null;
+    cuandoEtiqueta: string;
+  };
   awaitingConfirmation: boolean;
   /**
    * Código de entrega: los cuatro dígitos que el dueño le dicta al cuidador.
@@ -638,6 +647,15 @@ export function serializarSolicitud(
     duracionMin: cruda.duracionMin,
     pagoEtiqueta: bolivianos(cruda.pagoBs),
     metodoPago: cruda.metodoPago ?? 'efectivo',
+    devolucion: cruda.devolucion
+      ? {
+          ...cruda.devolucion,
+          receptorEtiqueta:
+            cruda.devolucion.receptor === 'dueno'
+              ? 'Te lo entregó a ti'
+              : `Se lo entregó a ${cruda.devolucion.nombreReceptor ?? 'otra persona'}`,
+        }
+      : null,
     metodoPagoEtiqueta: (cruda.metodoPago ?? 'efectivo') === 'qr' ? 'QR' : 'Efectivo',
     pagoBs: cruda.pagoBs,
     notas: cruda.notas,

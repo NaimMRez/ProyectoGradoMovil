@@ -180,6 +180,38 @@ export type LecturaGps = {
   medidoEn: Date;
 };
 
+/** Quién recibió al perro al devolverlo. */
+export type ReceptorDevolucion = 'dueno' | 'autorizado' | 'otro';
+
+/**
+ * La devolución del perro: la prueba del final del servicio.
+ *
+ * Nula hasta que el cuidador la registra, y **se queda después de
+ * `finalizada`**: es la constancia de que el paseo terminó y de a quién se le
+ * entregó el perro. La ven las dos partes — el cuidador la necesita tanto como
+ * el dueño, porque es lo que lo respalda si después alguien dice que el perro
+ * no volvió.
+ */
+export type Devolucion = {
+  /** Ruta en el servidor. Se resuelve con `urlDeArchivo` antes de pintarla. */
+  fotoUrl: string | null;
+  receptor: ReceptorDevolucion;
+  /** "Te lo entregó a ti" · "Se lo entregó a Rosa, la vecina". */
+  receptorEtiqueta: string;
+  nombreReceptor: string | null;
+  comentario: string | null;
+  /** "Hoy · 18:12". */
+  cuandoEtiqueta: string;
+};
+
+/** Lo que el cuidador manda al devolver al perro. */
+export type DatosDevolucion = {
+  fotoRuta: string;
+  receptor: ReceptorDevolucion;
+  nombreReceptor?: string;
+  comentario?: string;
+};
+
 /** Una entrada del timeline de seguimiento. */
 export type Hito = {
   clave: string;
@@ -214,6 +246,8 @@ export type Solicitud = {
   awaitingConfirmation: boolean;
   /** El primer traspaso del perro, o `null` si no hay ninguno pendiente. */
   entrega: Entrega | null;
+  /** El segundo: la devolución, o `null` si todavía no se registró. */
+  devolucion: Devolucion | null;
 
   duenoId: string;
   cuidadorId: string | null;
