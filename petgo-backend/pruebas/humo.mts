@@ -21,11 +21,50 @@
  * (`npm run db:seed`).
  */
 import assert from 'node:assert/strict';
+import zlib from 'node:zlib';
 import { io as conectarSocket } from 'socket.io-client';
 
 const BASE = process.env['PETGO_API'] ?? 'http://localhost:4000/api';
 /** El socket vive en la raíz, no bajo /api. */
 const RAIZ = BASE.replace(/\/api\/?$/, '');
+
+/**
+ * Un PNG de ruido del lado indicado, en base64.
+ *
+ * De ruido y no de color plano porque tiene que **pesar**: un PNG liso de mil
+ * píxeles comprime a unos pocos kilobytes y no probaría nada del límite de
+ * tamaño, que es justo lo que esta prueba viene a cubrir.
+ */
+function pngDeRuido(lado: number): string {
+  const filas: Buffer[] = [];
+  for (let y = 0; y < lado; y += 1) {
+    const fila = Buffer.alloc(1 + lado * 3);
+    for (let i = 1; i < fila.length; i += 1) fila[i] = (Math.random() * 256) | 0;
+    filas.push(fila);
+  }
+
+  const trozo = (tipo: string, datos: Buffer) => {
+    const t = Buffer.from(tipo);
+    const largo = Buffer.alloc(4);
+    largo.writeUInt32BE(datos.length);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(zlib.crc32(Buffer.concat([t, datos])) >>> 0);
+    return Buffer.concat([largo, t, datos, crc]);
+  };
+
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(lado, 0);
+  ihdr.writeUInt32BE(lado, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    trozo('IHDR', ihdr),
+    trozo('IDAT', zlib.deflateSync(Buffer.concat(filas))),
+    trozo('IEND', Buffer.alloc(0)),
+  ]).toString('base64');
+}
 
 /**
  * Intenta el handshake del socket y dice qué pasó.
@@ -257,6 +296,27 @@ async function correr() {
   assert.equal(tresHoras.cuerpo.datos.duracionEtiqueta, '3 h');
   paso('un paseo de 3 horas se crea y se rotula "3 h"');
 
+  // ── Subir una foto del tamaño de una de verdad ──────────────────────────
+  // **Con un PNG grande a propósito.** La prueba anterior usaba uno de 1×1, y
+  // por eso no vio que el parser global de JSON cortaba en un megabyte antes de
+  // llegar a la ruta: cualquier foto de teléfono moría ahí con un 500.
+  const grande = pngDeRuido(900);
+  assert.ok(grande.length > 1_000_000, 'la prueba tiene que pasar del megabyte');
+
+  const subida = await pedir<{ ruta: string }>('POST', '/uploads', {
+    token: camila,
+    cuerpo: { base64: grande },
+  });
+  assert.equal(subida.estado, 201, JSON.stringify(subida.cuerpo));
+  assert.match(subida.cuerpo.ruta, /^\/archivos\/[0-9a-f-]{36}\.png$/);
+  paso(`una foto de ${(grande.length / 1024 / 1024).toFixed(1)} MB se sube y se guarda como archivo`);
+
+  // Y se sirve como estático, sin sesión: una etiqueta <Image> no manda token.
+  const servida = await fetch(`${BASE.replace(/\/api\/?$/, '')}${subida.cuerpo.ruta}`);
+  assert.equal(servida.status, 200);
+  assert.match(servida.headers.get('content-type') ?? '', /image\/png/);
+  paso('y se sirve como imagen, sin necesidad de sesión');
+
   // ── El handshake del socket ─────────────────────────────────────────────
   const socketSinToken = await handshake({});
   assert.equal(socketSinToken.conecto, false);
@@ -403,9 +463,22 @@ async function correr() {
     cuerpo: { correo: 'diego.r@gmail.com', clave: 'petgo1234' },
   });
   assert.equal(loginDiego.estado, 200);
-  assert.equal(loginDiego.cuerpo.usuario.metaEtiqueta, 'Cuidador · 34 paseos');
+
+  /**
+   * El contador se comprueba contra sí mismo, no contra un número clavado.
+   *
+   * Estaba fijado en el 34 del seed, y **esta misma prueba lo rompe**: el paso
+   * siguiente cierra la #1042, lo que sube el contador de Diego, así que
+   * ejecutarla dos veces sin resembrar fallaba siempre la segunda. Lo que
+   * importa no es cuántos paseos lleva, sino que la etiqueta la redacte el
+   * servidor a partir del contador — y eso se puede comprobar sin pinchar el
+   * número.
+   */
+  const paseos = loginDiego.cuerpo.usuario.paseosCompletados;
+  assert.equal(typeof paseos, 'number');
+  assert.equal(loginDiego.cuerpo.usuario.metaEtiqueta, `Cuidador · ${paseos} paseos`);
   const diego = loginDiego.cuerpo.token;
-  paso('Diego inicia sesión con su contador de paseos');
+  paso(`Diego inicia sesión con su contador de paseos (${paseos})`);
 
   // ── 4 · LA REGLA · Diego no puede avanzar ────────────────────────────────
   const intento = await pedir<Error_>('POST', `/requests/${s1042.id}/advance`, {

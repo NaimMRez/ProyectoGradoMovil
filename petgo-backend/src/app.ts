@@ -29,7 +29,24 @@ export function crearApp() {
     }),
   );
 
-  app.use(express.json({ limit: '1mb' }));
+  /**
+   * El cuerpo en JSON, con un megabyte de tope — **salvo la subida de fotos**.
+   *
+   * El tope existe para que ninguna ruta tenga que tragarse megas: una
+   * solicitud, un mensaje o un perfil caben de sobra en un megabyte. La
+   * excepción es `/api/uploads`, que recibe una imagen en base64 y pone su
+   * propio límite.
+   *
+   * **La exclusión hace falta por el orden, y ahí estuvo el fallo.** Este
+   * middleware corre en todas las peticiones antes de llegar a ninguna ruta, así
+   * que el límite de la ruta nunca se aplicaba: una foto de teléfono pasa del
+   * megabyte y moría aquí con `PayloadTooLargeError`. No se detectó porque la
+   * prueba subía un PNG de 1×1.
+   */
+  const cuerpoJson = express.json({ limit: '1mb' });
+  app.use((req, res, siguiente) =>
+    req.path.startsWith('/api/uploads') ? siguiente() : cuerpoJson(req, res, siguiente),
+  );
   app.use(morgan(esProduccion ? 'combined' : 'dev'));
 
   /** Para saber si el servidor está vivo sin autenticarse. */

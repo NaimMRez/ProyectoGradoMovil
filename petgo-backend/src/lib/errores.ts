@@ -138,6 +138,27 @@ export function manejadorDeErrores(
     return;
   }
 
+  /**
+   * Un cuerpo demasiado grande no es un fallo del servidor.
+   *
+   * Lo lanza el parser de JSON antes de llegar a ninguna ruta, y sin esto salía
+   * como 500 con "algo salió mal de nuestro lado" — un mensaje que le dice al
+   * usuario que espere y vuelva a intentarlo, cuando lo que pasa es que su foto
+   * no cabe y reintentar con la misma va a fallar igual.
+   */
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    'type' in error &&
+    (error as { type?: string }).type === 'entity.too.large'
+  ) {
+    res.status(413).json({
+      mensaje: 'La imagen es demasiado grande. Toma la foto otra vez.',
+      clave: 'validacion' satisfies ClaveError,
+    });
+    return;
+  }
+
   console.error('[petgo] error no controlado:', error);
 
   res.status(500).json({
