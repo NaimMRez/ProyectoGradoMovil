@@ -416,7 +416,10 @@ export default function Seguimiento() {
             accessibilityLabel="Cancelar servicio"
             style={{ alignSelf: 'center', paddingVertical: espacio['4xl'] }}
           >
-            <Texto variante="enlace" color={intencion.destructivo}>
+            {/* `destructivoTexto`, no `destructivo`: éste da 4,48 sobre el
+                fondo de la app. Llevaba así desde que existe la pantalla, y lo
+                cazó la suite de contraste al medirlo por primera vez. */}
+            <Texto variante="enlace" color={intencion.destructivoTexto}>
               Cancelar servicio
             </Texto>
           </PressableScale>

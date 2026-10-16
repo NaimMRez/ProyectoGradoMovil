@@ -354,6 +354,23 @@ ok('a quién se le entregó', val('texto', 'fuerte'), TARJETA, TEXTO_MIN);
 ok('cuándo', val('texto', 'terciario'), TARJETA, TEXTO_MIN);
 ok('el comentario del cuidador', val('texto', 'secundario'), TARJETA, TEXTO_MIN);
 
+console.log('── PERSONA AUTORIZADA A RECIBIR ──');
+// El aviso de privacidad del perfil y el contacto en la devolución comparten
+// el panel gris.
+ok('el aviso de quién lo ve', val('texto', 'secundario'), GRIS, TEXTO_MIN);
+ok('su candado', val('verde', 'texto'), GRIS, 3);
+ok('el teléfono del autorizado', val('texto', 'secundario'), GRIS, TEXTO_MIN);
+// La fila que se despliega al publicar, sobre la tarjeta blanca.
+ok('el nombre en la fila', val('texto', 'fuerte'), TARJETA, TEXTO_MIN);
+ok('su explicación', val('texto', 'terciario'), TARJETA, TEXTO_MIN);
+ok('su icono de persona', val('verde', 'texto'), TARJETA, 3);
+ok('su chevron', val('texto', 'atenuado'), TARJETA, 3);
+// Y quitar el contacto, en el rojo apagado de las acciones destructivas.
+ok('"Quitar esta persona"', val('intencion', 'destructivoTexto'), FONDO, TEXTO_MIN);
+// Y el que ya existía: "Cancelar servicio" llevaba el tono de relleno en vez
+// del de texto desde que existe esa pantalla.
+ok('"Cancelar servicio"', val('intencion', 'destructivoTexto'), FONDO, TEXTO_MIN);
+
 console.log('── SUPERFICIES CONTRA EL FONDO DE LA APP ──');
 for (const k of ['apagada', 'hundida', 'lienzo', 'seleccion', 'pildora', 'aviso', 'destacada', 'estadistica'])
   ok(`superficie.${k}`, val('superficie', k), FONDO, SUP_MIN);

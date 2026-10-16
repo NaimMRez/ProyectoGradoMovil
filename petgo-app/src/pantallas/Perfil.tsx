@@ -205,6 +205,16 @@ export function Perfil() {
           onPress={() => router.push('/perfil/ubicacion')}
           pendiente={!usuario.ubicacion}
         />
+        {/* Sólo para el dueño: un cuidador no tiene mascota que nadie reciba
+            por él. Sin este filtro, la fila sería una pregunta sin sentido en
+            la mitad de los perfiles. */}
+        {usuario.rol === 'dueno' ? (
+          <FilaAccion
+            icono="person_add"
+            etiqueta="Quién puede recibir a mi mascota"
+            onPress={() => router.push('/perfil/autorizado')}
+          />
+        ) : null}
         <FilaAccion
           icono="lock"
           etiqueta="Cambiar contraseña"

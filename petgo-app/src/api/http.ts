@@ -3,6 +3,7 @@ import { URL_BASE } from './config';
 import {
   ErrorApi,
   type Conversacion,
+  type Autorizado,
   type DatosDevolucion,
   type DatosMascota,
   MENSAJE_INTERES,
@@ -267,6 +268,8 @@ export function crearSolicitud(
     duracionMin: number;
     // `pagoBs` ya no viaja: lo calcula el servidor con la tarifa.
     metodoPago: MetodoPago;
+    /** Reemplaza al del perfil sólo para este paseo. Omitirlo usa el del perfil. */
+    autorizado?: Autorizado;
     direccion: string;
     zona: string;
     lat: number;

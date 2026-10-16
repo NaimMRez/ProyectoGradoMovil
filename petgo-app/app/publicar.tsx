@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Button from '../src/components/Button';
 import Campo from '../src/components/Campo';
+import Card from '../src/components/Card';
 import Chip from '../src/components/Chip';
 import Icono from '../src/components/Icono';
 import Mapa, { PinUbicacion, regionCercana } from '../src/components/Mapa';
@@ -123,6 +124,17 @@ export default function Publicar() {
   // Efectivo por defecto: es lo que se usa en la mayoría de los paseos y lo que
   // la app prometía antes de que hubiera opción.
   const [metodoPago, setMetodoPago] = useState<MetodoPago>('efectivo');
+  /**
+   * El autorizado de **este** paseo, si el dueño quiere otro.
+   *
+   * Vacío usa el de su perfil, que es el caso normal. Por eso aquí no hay un
+   * paso del asistente sino una línea que se despliega: alargar la publicación
+   * con una pregunta que casi siempre se responde igual sería cobrarle a todos
+   * el precio de un caso raro.
+   */
+  const [otroAutorizado, setOtroAutorizado] = useState(false);
+  const [autNombre, setAutNombre] = useState('');
+  const [autTelefono, setAutTelefono] = useState('');
   // Ninguno de los dos arranca con valor: el punto lo pone el dueño en el mapa
   // y la dirección la escribe él. Antes los dos venían rellenos con los datos
   // de una vivienda del seed, así que toda solicitud se publicaba en el mismo
@@ -150,6 +162,12 @@ export default function Publicar() {
   const desglose = tarifa.data
     ? desglosar(tarifa.data, duracion, elegidasConTamano)
     : [];
+
+  /** Sólo viaja si está completo: a medias no sirve de nada al cuidador. */
+  const autorizadoDelPaseo =
+    otroAutorizado && autNombre.trim().length >= 2 && autTelefono.trim().length >= 6
+      ? { nombre: autNombre.trim(), relacion: '', telefono: autTelefono.trim() }
+      : null;
 
   const selectorFecha = useSelectorFechaHora(fecha, setFecha);
   const selectorUbicacion = useSelectorUbicacion(punto, setPunto);
@@ -181,6 +199,7 @@ export default function Publicar() {
         fechaHora: fecha,
         duracionMin: duracion,
         metodoPago,
+        ...(autorizadoDelPaseo ? { autorizado: autorizadoDelPaseo } : {}),
         direccion: direccion.trim(),
         zona: ZONA,
         lat: punto.lat,
@@ -492,6 +511,77 @@ export default function Publicar() {
                   ? 'Al terminar el paseo, el cuidador te mostrará el QR de su banco para que lo escanees.'
                   : 'Le entregas el monto al cuidador al terminar el paseo.'}
               </Texto>
+            </View>
+
+            {/* ── Quién recibe la mascota ───────────────────────────────── */}
+            {/* Una línea que se despliega, no un paso del asistente: lo normal
+                es que valga el contacto del perfil, y preguntarlo en cada
+                publicación cobraría a todos el precio de un caso raro. */}
+            <View>
+              <Etiqueta>Si no estás al terminar el paseo</Etiqueta>
+
+              <PressableScale
+                onPress={() => setOtroAutorizado((v) => !v)}
+                fuerza="suave"
+                accessibilityRole="button"
+                accessibilityLabel={
+                  otroAutorizado
+                    ? 'Usar la persona de mi perfil'
+                    : 'Indicar otra persona para este paseo'
+                }
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: espacio.xl,
+                  backgroundColor: superficie.tarjeta,
+                  borderWidth: 1,
+                  borderColor: borde.input,
+                  borderRadius: radio.xl,
+                  paddingVertical: espacio.xxl,
+                  paddingHorizontal: espacio['3xl'],
+                }}
+              >
+                <Icono
+                  nombre={otroAutorizado ? 'person_add' : 'person'}
+                  tamano={19}
+                  color={verde.texto}
+                />
+                <View style={{ flex: 1 }}>
+                  <Texto variante="nombreS" color={texto.fuerte}>
+                    {otroAutorizado
+                      ? 'Otra persona, sólo para este paseo'
+                      : (usuario.autorizado?.nombre ?? 'Nadie configurado')}
+                  </Texto>
+                  <Texto variante="meta" color={texto.terciario}>
+                    {otroAutorizado
+                      ? 'Toca para volver a la de tu perfil'
+                      : usuario.autorizado
+                        ? 'La de tu perfil. Toca para cambiarla en este paseo'
+                        : 'Toca para indicar quién puede recibirla'}
+                  </Texto>
+                </View>
+                <Icono nombre="chevron_right" tamano={18} color={texto.atenuado} />
+              </PressableScale>
+
+              {otroAutorizado ? (
+                <Card style={{ marginTop: espacio.xl, padding: espacio['4xl'], gap: espacio.xxl }}>
+                  <Campo
+                    etiqueta="Nombre"
+                    value={autNombre}
+                    onChangeText={setAutNombre}
+                    placeholder="Ej. Rosa Vargas"
+                    autoCapitalize="words"
+                  />
+                  <Campo
+                    etiqueta="Teléfono"
+                    value={autTelefono}
+                    onChangeText={setAutTelefono}
+                    placeholder="+591 7xx xx xxx"
+                    keyboardType="phone-pad"
+                    ayuda="El cuidador necesita poder llamarla."
+                  />
+                </Card>
+              ) : null}
             </View>
           </>
         ) : null}

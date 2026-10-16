@@ -6,6 +6,7 @@ import type {
   Interesado,
   Mascota,
   Mensaje,
+  Autorizado,
   MetodoPago,
   Notificacion,
   ReceptorDevolucion,
@@ -203,6 +204,8 @@ export type SolicitudCruda = {
   estado: EstadoServicio;
   /** Si falta, efectivo: es lo que la app prometía antes de que hubiera opción. */
   metodoPago?: MetodoPago;
+  /** El autorizado de **este** paseo. Nulo usa el del perfil del dueño. */
+  autorizado?: Autorizado;
   /** La devolución, cuando el cuidador ya la registró. */
   devolucion?: {
     fotoUrl: string | null;
@@ -647,6 +650,18 @@ export function serializarSolicitud(
     duracionMin: cruda.duracionMin,
     pagoEtiqueta: bolivianos(cruda.pagoBs),
     metodoPago: cruda.metodoPago ?? 'efectivo',
+    /**
+     * Espejo de la resolución del servidor: la solicitud primero, el perfil
+     * después. Y de su verja — en el adaptador, quien mira es siempre el dueño
+     * o el cuidador asignado, así que el papel llega por `opciones.papel`.
+     */
+    autorizado:
+      opciones.papel === 'dueno' ||
+      (opciones.papel === 'cuidador' && cruda.cuidadorId !== null)
+        ? (cruda.autorizado ??
+          USUARIOS.find((u) => u.id === cruda.duenoId)?.autorizado ??
+          null)
+        : null,
     devolucion: cruda.devolucion
       ? {
           ...cruda.devolucion,

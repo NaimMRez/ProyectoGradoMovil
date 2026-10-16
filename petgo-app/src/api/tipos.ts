@@ -42,6 +42,8 @@ export type Usuario = {
   rolEtiqueta: string;
   /** Sólo viene en el propio usuario de la sesión. `null` si se saltó el paso. */
   ubicacion?: UbicacionGuardada | null;
+  /** Sólo en el propio usuario. Quién puede recibir su mascota si él no está. */
+  autorizado?: Autorizado | null;
 };
 
 /**
@@ -63,6 +65,8 @@ export type DatosPerfil = {
   fotoUrl?: string | null;
   /** Omitirla deja la guardada como está; `null` la borra. */
   ubicacion?: UbicacionGuardada | null;
+  /** Lo mismo: omitirlo deja el guardado como está; `null` lo borra. */
+  autorizado?: Autorizado | null;
 };
 
 /** Lo que viaja al crear o editar una mascota. Sin `id` ni etiquetas. */
@@ -83,6 +87,20 @@ export type DatosMascota = {
  * reciba el domicilio del dueño con sólo abrir una solicitud.
  */
 export type UbicacionGuardada = { lat: number; lng: number; direccion: string };
+
+/**
+ * Quién puede recibir a la mascota si el dueño no está.
+ *
+ * **Nunca llega de un usuario cualquiera**: sólo lo ven el dueño y el cuidador
+ * asignado. Es el teléfono de un tercero que no usa la app y que no eligió
+ * aparecer en ella, así que un cuidador que mira el mapa recibe `null`.
+ */
+export type Autorizado = {
+  nombre: string;
+  /** "Mi mamá", "El portero del edificio". Puede venir vacía. */
+  relacion: string;
+  telefono: string;
+};
 
 /**
  * Cómo se paga el paseo. Sólo los dos medios que se usan en Bolivia.
@@ -248,6 +266,13 @@ export type Solicitud = {
   entrega: Entrega | null;
   /** El segundo: la devolución, o `null` si todavía no se registró. */
   devolucion: Devolucion | null;
+  /**
+   * Quién puede recibir a la mascota en este paseo. Resuelto por el servidor:
+   * el de la solicitud si lleva uno, el del perfil del dueño si no.
+   *
+   * `null` también cuando quien mira no tiene derecho a verlo.
+   */
+  autorizado: Autorizado | null;
 
   duenoId: string;
   cuidadorId: string | null;

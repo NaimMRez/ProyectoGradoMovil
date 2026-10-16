@@ -17,6 +17,7 @@ import {
   type Interesado,
   type Mascota,
   type Mensaje,
+  type Autorizado,
   type DatosDevolucion,
   type MetodoPago,
   type LecturaGps,
@@ -206,8 +207,9 @@ export async function actualizarPerfil(
   const nombre = datos.nombre.trim();
   const usuario: Usuario = {
     ...USUARIOS[indice],
-    // `undefined` deja la guardada como está; `null` la borra.
+    // `undefined` deja lo guardado como está; `null` lo borra.
     ...(datos.ubicacion === undefined ? {} : { ubicacion: datos.ubicacion }),
+    ...(datos.autorizado === undefined ? {} : { autorizado: datos.autorizado }),
     nombre,
     primerNombre: nombre.split(/\s+/)[0] || nombre,
     correo,
@@ -480,6 +482,7 @@ export async function crearSolicitud(
     duracionMin: number;
     // `pagoBs` ya no viaja: lo calcula la tarifa, igual que en el servidor.
     metodoPago: MetodoPago;
+    autorizado?: Autorizado;
     direccion: string;
     zona: string;
     lat: number;
@@ -501,6 +504,7 @@ export async function crearSolicitud(
     duracionMin: datos.duracionMin,
     pagoBs: calcularPagoMock(datos.duracionMin, datos.mascotaIds),
     metodoPago: datos.metodoPago,
+    ...(datos.autorizado ? { autorizado: datos.autorizado } : {}),
     direccion: datos.direccion,
     zona: datos.zona,
     lat: datos.lat,

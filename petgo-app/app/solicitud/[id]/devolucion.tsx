@@ -85,7 +85,14 @@ export default function RegistrarDevolucion() {
     );
   }
 
-  const nombreHaceFalta = receptor !== 'dueno';
+  /**
+   * Sólo "otra persona" pide escribir el nombre.
+   *
+   * Con el autorizado no hace falta: el nombre lo pone el servidor, que es
+   * quien sabe cuál es el contacto vigente. Así el registro no depende de que
+   * la app mandara el nombre correcto.
+   */
+  const nombreHaceFalta = receptor === 'otro';
   const completo =
     fotoRuta != null && (!nombreHaceFalta || nombre.trim().length >= 2);
 
@@ -254,18 +261,55 @@ export default function RegistrarDevolucion() {
                 ¿Quién recibió a la mascota?
               </Texto>
 
-              <View style={{ flexDirection: 'row', gap: espacio.lg }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: espacio.lg }}>
                 <Chip
                   etiqueta="El dueño"
                   activo={receptor === 'dueno'}
                   onPress={() => setReceptor('dueno')}
                 />
+                {/* Sólo si el dueño configuró a alguien. Sin contacto, la
+                    opción sería una promesa vacía — y el servidor la rechaza
+                    por lo mismo: "se lo entregué a la persona autorizada" sin
+                    persona autorizada no dice nada. */}
+                {solicitud.autorizado ? (
+                  <Chip
+                    etiqueta={solicitud.autorizado.nombre}
+                    activo={receptor === 'autorizado'}
+                    onPress={() => setReceptor('autorizado')}
+                  />
+                ) : null}
                 <Chip
                   etiqueta="Otra persona"
                   activo={receptor === 'otro'}
                   onPress={() => setReceptor('otro')}
                 />
               </View>
+
+              {/* El contacto, cuando se eligió: el cuidador puede necesitar
+                  llamarlo desde aquí mismo si no lo encuentra en la puerta. */}
+              {receptor === 'autorizado' && solicitud.autorizado ? (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: espacio.lg,
+                    backgroundColor: superficie.aviso,
+                    borderRadius: radio.lg,
+                    paddingVertical: espacio.xl,
+                    paddingHorizontal: espacio.xxl,
+                  }}
+                >
+                  <Icono nombre="call" tamano={18} color={verde.texto} />
+                  <Texto variante="meta" color={texto.secundario} style={{ flex: 1, lineHeight: 17 }}>
+                    {[
+                      solicitud.autorizado.relacion,
+                      solicitud.autorizado.telefono,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Texto>
+                </View>
+              ) : null}
 
               {nombreHaceFalta ? (
                 <Card style={{ padding: espacio['4xl'] }}>
