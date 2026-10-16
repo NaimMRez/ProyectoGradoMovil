@@ -2,6 +2,7 @@ import { View, type ImageStyle, type StyleProp, type ViewStyle } from 'react-nat
 import { Image } from 'expo-image';
 import { superficie, texto as coloresTexto, vacio, verde } from '../theme/colors';
 import { radio } from '../theme/layout';
+import { urlDeArchivo } from '../api/config';
 import Icono, { type NombreIcono } from './Icono';
 import Texto from './Texto';
 
@@ -72,10 +73,21 @@ export function PhotoPlaceholder({
     flexShrink: 0,
   };
 
-  if (fotoUrl) {
+  /**
+   * La ruta se resuelve **aquí**, en el único sitio donde se pinta una foto.
+   *
+   * El servidor guarda rutas relativas (`/archivos/abc.jpg`) porque la IP del
+   * Mac cambia; resolverlas en cada pantalla habría significado repetir la
+   * misma línea en ocho sitios y olvidarla en el noveno. Las URI locales de las
+   * fotos viejas pasan tal cual, así que siguen viéndose en el teléfono que las
+   * eligió.
+   */
+  const uri = urlDeArchivo(fotoUrl);
+
+  if (uri) {
     return (
       <Image
-        source={{ uri: fotoUrl }}
+        source={{ uri }}
         // `expo-image` tipa su estilo como `ImageStyle`, que no acepta el
         // `overflow: 'scroll'` que sí admite un `ViewStyle`. El estilo que
         // llega de fuera es siempre de layout, así que el reparo es seguro.

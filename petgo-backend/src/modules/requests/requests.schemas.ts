@@ -6,6 +6,7 @@ import {
 } from '../../generated/prisma/enums.js';
 import { valorMetodoPago } from '../../lib/texto.js';
 import { finDelDia, inicioDelDia, proximosSieteDias } from '../../lib/fechas.js';
+import { PATRON_ARCHIVO } from '../../lib/archivos.js';
 
 /**
  * Esquemas de la API de solicitudes.
@@ -242,12 +243,7 @@ export const idSolicitudSchema = z.object({ id: z.uuid() });
  * la confianza de venir de PetGo.
  */
 export const devolucionSchema = z.object({
-  fotoRuta: z
-    .string()
-    .regex(
-      /^\/archivos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png)$/,
-      'Esa no es una foto subida a PetGo',
-    ),
+  fotoRuta: z.string().regex(PATRON_ARCHIVO, 'Esa no es una foto subida a PetGo'),
 
   receptor: z.enum(ReceptorDevolucion),
 

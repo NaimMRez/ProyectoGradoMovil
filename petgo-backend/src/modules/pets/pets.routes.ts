@@ -7,6 +7,7 @@ import {
   valorTamano,
 } from '../../lib/texto.js';
 import { Sexo, Tamano } from '../../generated/prisma/enums.js';
+import { fotoSubidaSchema } from '../../lib/archivos.js';
 import { prisma } from '../../lib/prisma.js';
 import { asincrono, errorNoEncontrado } from '../../lib/errores.js';
 import { exigirSesion, sesionDe } from '../../middleware/auth.js';
@@ -50,12 +51,7 @@ const mascotaSchema = z.object({
     .max(20)
     .transform((v) => (v ? conUnidadPeso(v) : '—')),
   notas: z.string().trim().max(500).default(''),
-  // La cadena vacía es "sin foto", igual que `null`: un formulario que nunca
-  // llegó a abrir el selector manda `""` y eso no es un error del usuario.
-  fotoUrl: z
-    .union([z.url().max(500), z.literal('')])
-    .nullish()
-    .transform((v) => v || null),
+  fotoUrl: fotoSubidaSchema,
 });
 
 const idSchema = z.object({ id: z.uuid() });

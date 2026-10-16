@@ -14,6 +14,7 @@ import { useActualizarPerfil } from '../../src/api/hooks';
 import { useUsuario } from '../../src/estado/sesion';
 import { useToast } from '../../src/estado/toast';
 import { elegirFoto } from '../../src/utiles/foto';
+import { useSubirFoto } from '../../src/api/hooks';
 import { superficie, texto, verde } from '../../src/theme/colors';
 import { espacio, profundidad, radio } from '../../src/theme/layout';
 
@@ -43,9 +44,20 @@ export default function EditarPerfil() {
     correo: usuario.correo,
     telefono: usuario.telefono,
     zona: usuario.zona,
-    fotoUrl: usuario.fotoUrl,
+    /**
+     * Una foto vieja se descarta al cargar.
+     *
+     * Antes se guardaba la ruta del propio teléfono (`file:///…`), que no valía
+     * para nadie más. Ahora el servidor sólo acepta las que subió, así que una
+     * vieja sería rechazada al guardar: mejor arrancar sin foto y que el
+     * usuario la vuelva a elegir una vez.
+     */
+    fotoUrl: usuario.fotoUrl?.startsWith('/archivos/') ? usuario.fotoUrl : null,
   }));
   const [valores, setValores] = useState(inicial);
+  const subir = useSubirFoto();
+  /** La local, para enseñarla mientras sube. */
+  const [vistaPrevia, setVistaPrevia] = useState<string | null>(null);
 
   const poner = <C extends keyof typeof valores>(campo: C, valor: (typeof valores)[C]) =>
     setValores((previos) => ({ ...previos, [campo]: valor }));
@@ -62,15 +74,25 @@ export default function EditarPerfil() {
 
   const escogerFoto = async () => {
     const resultado = await elegirFoto();
-    if (resultado.estado === 'elegida') {
-      poner('fotoUrl', resultado.uri);
-      return;
-    }
+
     if (resultado.estado === 'sinPermiso') {
       mostrar('PetGo necesita permiso para ver tus fotos', {
         tono: 'aviso',
         sobreTabs: false,
       });
+      return;
+    }
+    if (resultado.estado === 'cancelada') return;
+
+    // Se enseña al instante y la subida va por detrás; lo que se guarda es la
+    // ruta del servidor, así que hasta que llegue el campo queda vacío.
+    setVistaPrevia(resultado.uri);
+    poner('fotoUrl', null);
+
+    const subida = await subir.mutateAsync(resultado.base64).catch(() => null);
+    if (subida) {
+      poner('fotoUrl', subida.ruta);
+      setVistaPrevia(null);
     }
   };
 
@@ -121,7 +143,11 @@ export default function EditarPerfil() {
               }
               style={{ borderRadius: radio.pastilla }}
             >
-              <Avatar nombre={valores.nombre} fotoUrl={valores.fotoUrl} tamano={AVATAR} />
+              <Avatar
+                nombre={valores.nombre}
+                fotoUrl={vistaPrevia ?? valores.fotoUrl}
+                tamano={AVATAR}
+              />
             </PressableScale>
 
             {valores.fotoUrl ? (

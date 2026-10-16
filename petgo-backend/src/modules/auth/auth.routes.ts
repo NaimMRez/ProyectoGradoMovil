@@ -3,6 +3,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { Rol } from '../../generated/prisma/enums.js';
 import { prisma } from '../../lib/prisma.js';
+import { fotoSubidaSchema } from '../../lib/archivos.js';
 import { asincrono, errorConflicto, errorNoAutenticado } from '../../lib/errores.js';
 import { metaUsuario, primerNombre, rolEtiqueta } from '../../lib/texto.js';
 import { exigirSesion, firmarToken, sesionDe } from '../../middleware/auth.js';
@@ -193,10 +194,7 @@ const perfilSchema = z.object({
   correo: correoSchema,
   telefono: z.string().trim().min(6, 'Ingresa tu número telefónico').max(24),
   zona: z.string().trim().min(1, 'Indica tu zona').max(80),
-  fotoUrl: z
-    .union([z.url().max(500), z.literal('')])
-    .nullish()
-    .transform((v) => v || null),
+  fotoUrl: fotoSubidaSchema,
   /** Opcional: omitirla deja la guardada como está. */
   ubicacion: ubicacionSchema.optional(),
   /** Lo mismo: omitirlo deja el guardado como está. */

@@ -371,6 +371,13 @@ ok('"Quitar esta persona"', val('intencion', 'destructivoTexto'), FONDO, TEXTO_M
 // del de texto desde que existe esa pantalla.
 ok('"Cancelar servicio"', val('intencion', 'destructivoTexto'), FONDO, TEXTO_MIN);
 
+console.log('── FOTOS SUBIDAS ──');
+// El aviso de la foto vieja que no viaja, sobre la tarjeta del formulario.
+ok('aviso de foto que no viaja', val('ambar', 'cuerpo'), TARJETA, TEXTO_MIN);
+ok('su alternativa normal', val('texto', 'terciario'), TARJETA, TEXTO_MIN);
+// El hueco de la foto antes de elegirla: píldora menta con el icono de cámara.
+ok('icono de añadir foto', val('verde', 'enlace'), val('superficie', 'pildora'), 3);
+
 console.log('── SUPERFICIES CONTRA EL FONDO DE LA APP ──');
 for (const k of ['apagada', 'hundida', 'lienzo', 'seleccion', 'pildora', 'aviso', 'destacada', 'estadistica'])
   ok(`superficie.${k}`, val('superficie', k), FONDO, SUP_MIN);

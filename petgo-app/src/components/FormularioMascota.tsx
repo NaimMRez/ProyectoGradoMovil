@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSubirFoto } from '../api/hooks';
 import { View } from 'react-native';
 
 import { BotonIcono } from './Button';
@@ -11,7 +12,7 @@ import PressableScale from './PressableScale';
 import Texto from './Texto';
 import type { Mascota, Sexo, Tamano } from '../api/tipos';
 import { elegirFoto } from '../utiles/foto';
-import { borde, superficie, texto, verde } from '../theme/colors';
+import { ambar, borde, superficie, texto, verde } from '../theme/colors';
 import { espacio, profundidad, radio } from '../theme/layout';
 
 const SEXOS: Sexo[] = ['Macho', 'Hembra'];
@@ -49,6 +50,13 @@ export type FormularioMascota = {
   cuidadoCompleto: boolean;
   /** Si algo cambió respecto a los valores de partida. Para el botón de editar. */
   hayCambios: boolean;
+  /**
+   * La mascota traía una foto que no se puede compartir, y se descartó.
+   *
+   * Existe para que la pérdida no sea silenciosa: guardar la mascota sin tocar
+   * la foto la borraría, y el dueño merece saber por qué antes de que pase.
+   */
+  fotoNoViaja: boolean;
 };
 
 /**
@@ -82,12 +90,28 @@ function desde(mascota?: Mascota): ValoresMascota {
     tamano: mascota?.tamano ?? null,
     peso: sinUnidad(mascota?.peso),
     notas: mascota?.notas ?? '',
-    fotoUrl: mascota?.fotoUrl ?? null,
+    /**
+     * Las fotos de antes eran rutas del propio teléfono (`file:///…`), así que
+     * no valían para nadie más. Ahora el servidor sólo acepta las que subió, y
+     * una vieja sería rechazada al guardar — se descarta aquí y el formulario
+     * arranca sin foto, para que el dueño la vuelva a elegir una vez.
+     */
+    fotoUrl: esFotoDelServidor(mascota?.fotoUrl) ? (mascota?.fotoUrl ?? null) : null,
   };
+}
+
+/** Si la foto guardada es una que el servidor pueda volver a aceptar. */
+const esFotoDelServidor = (ruta: string | null | undefined): boolean =>
+  typeof ruta === 'string' && ruta.startsWith('/archivos/');
+
+/** Si la mascota traía una foto vieja que se va a perder al guardar. */
+export function tieneFotoQueNoViaja(mascota?: Mascota): boolean {
+  return Boolean(mascota?.fotoUrl) && !esFotoDelServidor(mascota?.fotoUrl);
 }
 
 export function useFormularioMascota(mascota?: Mascota): FormularioMascota {
   const [inicial] = useState(() => desde(mascota));
+  const [fotoNoViaja] = useState(() => tieneFotoQueNoViaja(mascota));
   const [valores, setValores] = useState<ValoresMascota>(inicial);
 
   const poner: FormularioMascota['poner'] = (campo, valor) =>
@@ -107,6 +131,7 @@ export function useFormularioMascota(mascota?: Mascota): FormularioMascota {
     hayCambios: (Object.keys(valores) as (keyof ValoresMascota)[]).some(
       (campo) => valores[campo] !== inicial[campo],
     ),
+    fotoNoViaja,
   };
 }
 
@@ -124,15 +149,31 @@ export function FotoMascota({
   onSinPermiso: () => void;
 }) {
   const { fotoUrl } = form.valores;
+  const subir = useSubirFoto();
+
+  /** La local, para enseñarla mientras sube. Se descarta al llegar la ruta. */
+  const [vistaPrevia, setVistaPrevia] = useState<string | null>(null);
 
   const escoger = async () => {
     const resultado = await elegirFoto();
-    if (resultado.estado === 'elegida') {
-      form.poner('fotoUrl', resultado.uri);
+
+    if (resultado.estado === 'sinPermiso') {
+      onSinPermiso();
       return;
     }
-    if (resultado.estado === 'sinPermiso') onSinPermiso();
     // Cancelar es una decisión normal del usuario: no se le avisa de nada.
+    if (resultado.estado === 'cancelada') return;
+
+    // La foto aparece al instante y la subida va por detrás. Hasta que llegue
+    // la ruta, `fotoUrl` queda vacío: lo que se guarda es la del servidor.
+    setVistaPrevia(resultado.uri);
+    form.poner('fotoUrl', '');
+
+    const subida = await subir.mutateAsync(resultado.base64).catch(() => null);
+    if (subida) {
+      form.poner('fotoUrl', subida.ruta);
+      setVistaPrevia(null);
+    }
   };
 
   return (
@@ -145,7 +186,9 @@ export function FotoMascota({
           fuerza="fuerte"
           accessibilityRole="button"
           accessibilityLabel={
-            fotoUrl ? 'Cambiar la foto de tu mascota' : 'Agregar foto de tu mascota'
+            fotoUrl || vistaPrevia
+              ? 'Cambiar la foto de tu mascota'
+              : 'Agregar foto de tu mascota'
           }
           style={{
             width: 92,
@@ -158,8 +201,8 @@ export function FotoMascota({
             borderColor: borde.suave,
           }}
         >
-          {fotoUrl ? (
-            <PhotoPlaceholder fotoUrl={fotoUrl} tamano={92} circulo />
+          {vistaPrevia ?? fotoUrl ? (
+            <PhotoPlaceholder fotoUrl={vistaPrevia ?? fotoUrl} tamano={92} circulo />
           ) : (
             <Icono nombre="add_a_photo" tamano={28} color={verde.enlace} />
           )}
@@ -169,7 +212,7 @@ export function FotoMascota({
             otra vez, pero quien se equivocó de imagen y no quiere ninguna no
             tenía salida. Va sobre el verde profundo porque debajo puede haber
             cualquier foto. */}
-        {fotoUrl ? (
+        {vistaPrevia ?? fotoUrl ? (
           <BotonIcono
             icono="close"
             lado={28}
@@ -187,12 +230,25 @@ export function FotoMascota({
 
       <View style={{ flex: 1, gap: espacio.xs }}>
         <Texto variante="nombreS" color={texto.fuerte}>
-          {fotoUrl ? 'Foto elegida' : 'Foto de tu mascota'}
+          {subir.isPending
+            ? 'Subiendo la foto…'
+            : fotoUrl
+              ? 'Foto elegida'
+              : 'Foto de tu mascota'}
         </Texto>
-        <Texto variante="meta" color={texto.terciario} style={{ lineHeight: 18 }}>
-          {fotoUrl
-            ? 'Toca la foto para cambiarla, o la ✕ para quitarla.'
-            : 'Una foto clara ayuda al cuidador a reconocerla.'}
+        {/* El aviso de la foto vieja gana a los demás textos: es lo único de
+            esta fila que el dueño no se espera, y si no se dice, guardar sin
+            tocar la foto la borra sin explicación. */}
+        <Texto
+          variante="meta"
+          color={form.fotoNoViaja && !fotoUrl && !vistaPrevia ? ambar.cuerpo : texto.terciario}
+          style={{ lineHeight: 18 }}
+        >
+          {form.fotoNoViaja && !fotoUrl && !vistaPrevia
+            ? 'La foto anterior sólo se veía en tu teléfono. Vuelve a elegirla para que el cuidador también la vea.'
+            : fotoUrl
+              ? 'Toca la foto para cambiarla, o la ✕ para quitarla.'
+              : 'Una foto clara ayuda al cuidador a reconocerla.'}
         </Texto>
       </View>
     </View>

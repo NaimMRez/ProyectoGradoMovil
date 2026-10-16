@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
@@ -28,3 +29,30 @@ export const CARPETA_ARCHIVOS = resolve(AQUI, '../../archivos');
 
 /** El prefijo con el que se sirven. Es lo que se guarda en la base. */
 export const RUTA_PUBLICA_ARCHIVOS = '/archivos';
+
+/**
+ * Cómo se ve una ruta que salió de `POST /uploads`.
+ *
+ * Vive aquí y no en cada esquema porque **toda foto que la app guarde tiene que
+ * pasar por esto**: la de la mascota, la del perfil y la de la devolución. Si
+ * alguno aceptara texto libre, un cliente podría guardar la URL de un servidor
+ * ajeno y la app la pintaría con la confianza de venir de PetGo — una imagen
+ * que controla un tercero, en el avatar de alguien o como prueba de un paseo.
+ *
+ * Y rechaza también `file:///…`, que es lo que se guardaba antes de que
+ * existiera dónde subir: una ruta del teléfono de quien la eligió, inútil para
+ * cualquier otro aparato.
+ */
+export const PATRON_ARCHIVO =
+  /^\/archivos\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png)$/;
+
+/**
+ * Una foto subida a PetGo, o nada.
+ *
+ * La cadena vacía es "sin foto", igual que `null`: un formulario que nunca
+ * llegó a abrir el selector manda `""` y eso no es un error del usuario.
+ */
+export const fotoSubidaSchema = z
+  .union([z.string().regex(PATRON_ARCHIVO, 'Esa no es una foto subida a PetGo'), z.literal('')])
+  .nullish()
+  .transform((v) => v || null);
