@@ -57,6 +57,7 @@ import {
   conUnidadEdad,
   conUnidadPeso,
   distancia,
+  concuerda,
   distanciaLarga,
   duracion,
   etiquetaMetodoPago,
@@ -805,6 +806,18 @@ prueba('pluralización en español', () => {
   assert.equal(plural(1, 'mascota', 'mascotas'), '1 mascota');
   assert.equal(plural(2, 'mascota', 'mascotas'), '2 mascotas');
   assert.equal(plural(0, 'solicitud', 'solicitudes'), '0 solicitudes');
+});
+
+prueba('el verbo concuerda con cuántos son, sin número delante', () => {
+  // Las dos direcciones, y a propósito: el aviso de "Paseo iniciado" tenía el
+  // plural clavado y con un solo perro decía "Rocco ya están contigo". Pasó
+  // desapercibido porque el paseo que se probaba a mano llevaba siempre dos.
+  assert.equal(concuerda(1, 'está', 'están'), 'está');
+  assert.equal(concuerda(2, 'está', 'están'), 'están');
+  assert.equal(concuerda(3, 'está', 'están'), 'están');
+
+  // Cero va en plural, igual que en `plural`: "0 solicitudes".
+  assert.equal(concuerda(0, 'está', 'están'), 'están');
 });
 
 prueba('montos y distancias con la convención boliviana', () => {

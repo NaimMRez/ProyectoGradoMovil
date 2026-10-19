@@ -11,9 +11,27 @@
  * doce archivos del cliente y a publicar una versión nueva de la app.
  */
 
+/**
+ * La forma que concuerda con cuántos son, **sin el número delante**.
+ *
+ * Hermana de `plural`, que sí lo pone. Aquí el sujeto ya está escrito —suele
+ * ser el nombre de la mascota— y lo único que falta es el verbo.
+ *
+ * Nace de un aviso que decía "Rocco ya **están** contigo": el plural estaba
+ * clavado a mano porque en pruebas el paseo siempre llevaba dos perros. Es el
+ * único texto del proyecto donde el nombre de la mascota hace de sujeto de un
+ * verbo; en los demás va como complemento —"el paseo de Rocco", "prepara a
+ * Rocco"— y ahí vale igual para uno que para varios.
+ */
+export function concuerda(n: number, singular: string, plural_: string): string {
+  return n === 1 ? singular : plural_;
+}
+
 /** "1 mascota" · "3 mascotas". */
 export function plural(n: number, singular: string, plural_: string): string {
-  return `${n} ${n === 1 ? singular : plural_}`;
+  // Delega la concordancia en vez de repetir la condición: así la regla de
+  // cuándo algo va en plural vive en un solo sitio.
+  return `${n} ${concuerda(n, singular, plural_)}`;
 }
 
 /**

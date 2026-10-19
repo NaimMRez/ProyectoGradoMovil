@@ -11,7 +11,7 @@ import {
   errorProhibido,
   errorRegla,
 } from '../../lib/errores.js';
-import { codigoSolicitud, primerNombre, unirNombres } from '../../lib/texto.js';
+import { codigoSolicitud, concuerda, primerNombre, unirNombres } from '../../lib/texto.js';
 import { coincideCodigo } from '../../lib/codigos.js';
 import { hora } from '../../lib/fechas.js';
 import { calcularPago } from '../../domain/tarifa.js';
@@ -534,7 +534,13 @@ export async function entregarConCodigo(
 
   return {
     datos: serializarSolicitud(actualizada, { papel: Rol.cuidador }),
-    toast: `Paseo iniciado · ${nombres} ya están contigo`,
+    // El verbo concuerda con cuántos perros son. Estaba clavado en plural y
+    // con un solo perro decía "Rocco ya están contigo".
+    toast: `Paseo iniciado · ${nombres} ya ${concuerda(
+      actualizada.mascotas.length,
+      'está',
+      'están',
+    )} contigo`,
   };
 }
 

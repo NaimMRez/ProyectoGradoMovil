@@ -48,6 +48,7 @@ import {
   type SolicitudCruda,
 } from './datos';
 import {
+  concuerda,
   diaRelativo,
   distancia,
   fechaHora,
@@ -748,7 +749,13 @@ export async function entregarConCodigo(
 
   return esperar({
     solicitud: vista,
-    toast: `Paseo iniciado · ${vista.mascotasEtiqueta} ya están contigo`,
+    // El verbo concuerda con cuántos perros son, igual que en el backend:
+    // estaba clavado en plural y con uno solo decía "Rocco ya están contigo".
+    toast: `Paseo iniciado · ${vista.mascotasEtiqueta} ya ${concuerda(
+      cruda.mascotaIds.length,
+      'está',
+      'están',
+    )} contigo`,
   });
 }
 

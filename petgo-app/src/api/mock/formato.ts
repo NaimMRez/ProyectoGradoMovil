@@ -66,11 +66,23 @@ export function fechaHora(fecha: Date, ahora = new Date()): string {
 }
 
 /**
+ * La forma que concuerda con cuántos son, **sin el número delante**.
+ *
+ * Espejo de `concuerda` en `texto.ts` del backend. Nace de un aviso que decía
+ * "Rocco ya **están** contigo", con el plural clavado — y que estaba clavado
+ * igual en los dos lados, que es lo de siempre: cuando el simulado y el
+ * servidor repiten un texto a mano, repiten también el error.
+ */
+export function concuerda(n: number, singular: string, plural_: string): string {
+  return n === 1 ? singular : plural_;
+}
+
+/**
  * Pluralización en español. Existe aquí y no en la app porque si no acaba
  * duplicada en cada pantalla que muestre un contador.
  */
 export function plural(n: number, singular: string, plural_: string): string {
-  return `${n} ${n === 1 ? singular : plural_}`;
+  return `${n} ${concuerda(n, singular, plural_)}`;
 }
 
 /** "Rocco" · "Rocco y Luna" · "Rocco, Luna y Kira". */

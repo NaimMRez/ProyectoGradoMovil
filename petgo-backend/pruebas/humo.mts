@@ -769,6 +769,10 @@ async function correr() {
   assert.equal(entregado.estado, 200, JSON.stringify(entregado.cuerpo));
   assert.equal(entregado.cuerpo.datos.estado, 'proceso');
   assert.equal(entregado.cuerpo.datos.entrega, null, 'el código tiene que morir al usarse');
+  // Este paseo lleva **un** perro, así que el verbo va en singular. El aviso
+  // tenía el plural clavado y decía "Rocco ya están contigo"; no se notaba
+  // porque el paseo que se miraba a mano llevaba siempre dos.
+  assert.match(entregado.cuerpo.toast, /ya está contigo$/, entregado.cuerpo.toast);
   paso(`con el código correcto arranca el paseo: "${entregado.cuerpo.toast}"`);
 
   // ── 8f · La devolución, con foto ────────────────────────────────────────
