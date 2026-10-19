@@ -13,7 +13,7 @@
  * No necesita base de datos ni servidor: lee los dos árboles de código.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
@@ -31,7 +31,38 @@ const MONTAJES: Record<string, string> = {
   'petgo-backend/src/modules/uploads/uploads.routes.ts': '/uploads',
   'petgo-backend/src/modules/messages/messages.routes.ts': '/conversations',
   'petgo-backend/src/modules/notifications/notifications.routes.ts': '/notifications',
+  'petgo-backend/src/modules/schedules/schedules.routes.ts': '/schedule',
+  'petgo-backend/src/modules/carers/carers.routes.ts': '/carers',
 };
+
+/**
+ * Que no falte ningún módulo en el mapa de arriba.
+ *
+ * `MONTAJES` se escribe a mano, y eso significa que **un módulo nuevo es
+ * invisible para este contrato hasta que alguien se acuerda de apuntarlo**.
+ * Pasó: los dos routers de la reserva dirigida se montaron, respondían, y esta
+ * prueba siguió diciendo "las 33 rutas existen" sin haber mirado ninguna de las
+ * suyas. Una comprobación que no mira lo que cree mirar es peor que ninguna,
+ * porque da confianza.
+ */
+function exigirMapaCompleto() {
+  const carpeta = resolve(RAIZ, 'petgo-backend/src/modules');
+  const encontrados = readdirSync(carpeta, { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .flatMap((e) =>
+      readdirSync(resolve(carpeta, e.name))
+        .filter((f) => f.endsWith('.routes.ts'))
+        .map((f) => `petgo-backend/src/modules/${e.name}/${f}`),
+    );
+
+  const sinMapear = encontrados.filter((f) => !(f in MONTAJES)).sort();
+
+  assert.deepEqual(
+    sinMapear,
+    [],
+    `hay routers que este contrato no está mirando. Añádelos a MONTAJES con el prefijo con que app.ts los monta: ${sinMapear.join(', ')}`,
+  );
+}
 
 const CLIENTE = 'petgo-app/src/api/http.ts';
 
@@ -55,13 +86,19 @@ function rutasDelServidor(): Set<string> {
   const expuestas = new Set<string>();
   for (const [archivo, prefijo] of Object.entries(MONTAJES)) {
     const src = readFileSync(resolve(RAIZ, archivo), 'utf8');
-    const patron = /rutas\w+\.(get|post|patch|delete)\(\s*\n?\s*'([^']+)'/g;
+    // `put` entra aunque hoy no haya ninguna: el detector se quedó sin él
+    // desde el principio, y el primer PUT que alguien escribiera habría sido
+    // invisible para este contrato — igual que lo fueron los dos módulos que
+    // faltaban en MONTAJES.
+    const patron = /rutas\w+\.(get|post|put|patch|delete)\(\s*\n?\s*'([^']+)'/g;
     for (const [, metodo, ruta] of src.matchAll(patron)) {
       expuestas.add(`${metodo!.toUpperCase()} ${normalizar(prefijo + ruta!)}`);
     }
   }
   return expuestas;
 }
+
+exigirMapaCompleto();
 
 const cliente = rutasDelCliente();
 const servidor = rutasDelServidor();

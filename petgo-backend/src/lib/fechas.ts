@@ -141,6 +141,30 @@ export function inicioDelDia(fecha: Date): Date {
   return new Date(b.getTime() - DESPLAZAMIENTO_MIN * MS_POR_MINUTO);
 }
 
+/**
+ * El instante en que empieza un día del **calendario boliviano**.
+ *
+ * Existe por una ambigüedad que no perdona: `new Date('2026-10-20')` —y por
+ * tanto `z.coerce.date()` sobre ese texto— lo lee como medianoche **UTC**, que
+ * en Cochabamba son las 20:00 del día 19. Un buscador que aceptara eso tal cual
+ * devolvería los huecos del lunes cuando le piden el martes, y el síntoma sería
+ * desconcertante: una lista vacía, o la de otro día, sin ningún error.
+ *
+ * Devuelve `null` si el texto no es una fecha `YYYY-MM-DD`, para que quien
+ * llame decida qué hacer con eso.
+ */
+export function inicioDelDiaBoliviano(texto: string): Date | null {
+  const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+  if (!partes) return null;
+
+  const [, anio, mes, dia] = partes;
+  const medianocheUtc = Date.UTC(Number(anio), Number(mes) - 1, Number(dia));
+
+  // La misma fórmula que `inicioDelDia`, y por eso las dos son compatibles:
+  // pasar este resultado por aquélla devuelve exactamente este valor.
+  return new Date(medianocheUtc - DESPLAZAMIENTO_MIN * MS_POR_MINUTO);
+}
+
 /** Fin del día boliviano que contiene `fecha`, como instante UTC real. */
 export function finDelDia(fecha: Date): Date {
   const inicio = inicioDelDia(fecha);

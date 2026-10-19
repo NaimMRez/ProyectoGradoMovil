@@ -35,6 +35,25 @@ export function plural(n: number, singular: string, plural_: string): string {
 }
 
 /**
+ * Los días de la semana, indexados por `Date.getUTCDay()` sobre un instante ya
+ * pasado por `enBolivia`. 0 = domingo.
+ *
+ * La misma convención que el `DIAS` de `lib/fechas.ts` y que el `DIAS_CORTOS`
+ * de la app, y a propósito: el horario del cuidador guarda el día como ese
+ * número, y dos listas con orígenes distintos —una empezando en domingo y otra
+ * en lunes— es un desfase de uno esperando a que alguien lo cometa.
+ */
+export const DIAS_LARGOS = [
+  'Domingo',
+  'Lunes',
+  'Martes',
+  'Miércoles',
+  'Jueves',
+  'Viernes',
+  'Sábado',
+] as const;
+
+/**
  * "Rocco" · "Rocco y Luna" · "Rocco, Luna y Kira".
  *
  * Una solicitud puede llevar varias mascotas, y el cliente pidió expresamente

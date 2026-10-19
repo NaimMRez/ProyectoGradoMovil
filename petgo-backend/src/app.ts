@@ -10,6 +10,8 @@ import { rutasSolicitudes } from './modules/requests/requests.routes.js';
 import { rutasIntereses } from './modules/interests/interests.routes.js';
 import { rutasRecorrido } from './modules/tracking/tracking.routes.js';
 import { rutasTarifa } from './modules/tariff/tariff.routes.js';
+import { rutasCuidadores } from './modules/carers/carers.routes.js';
+import { rutasHorario } from './modules/schedules/schedules.routes.js';
 import { rutasArchivos } from './modules/uploads/uploads.routes.js';
 import { CARPETA_ARCHIVOS, RUTA_PUBLICA_ARCHIVOS } from './lib/archivos.js';
 import { rutasMensajes } from './modules/messages/messages.routes.js';
@@ -63,6 +65,12 @@ export function crearApp() {
   app.use('/api/requests', rutasIntereses);
   app.use('/api/requests', rutasRecorrido);
   app.use('/api/requests', rutasSolicitudes);
+
+  // La reserva dirigida. Dos routers y no uno: `/schedule` es "mi agenda", sólo
+  // la toca su dueño; `/carers` es "quién tiene hueco", que consultan los
+  // dueños y donde el horario ya viene en bloques libres.
+  app.use('/api/schedule', rutasHorario);
+  app.use('/api/carers', rutasCuidadores);
 
   app.use('/api/tariff', rutasTarifa);
   app.use('/api/uploads', rutasArchivos);
