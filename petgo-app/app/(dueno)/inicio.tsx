@@ -226,6 +226,41 @@ export default function InicioDueno() {
         />
       </PressableScale>
 
+      {/* ── La otra puerta: pedírselo a un cuidador concreto ─────────────── */}
+      {/* Deliberadamente sosegada, y no un segundo héroe: publicar sigue siendo
+          el camino principal —llega a todos los cuidadores cercanos a la vez— y
+          esto es para el dueño que ya sabe con quién quiere ir, o que necesita
+          una hora concreta. Dos botones del mismo peso obligarían a elegir
+          entre dos cosas que todavía no sabe distinguir. */}
+      <PressableScale
+        onPress={() => router.push('/cuidadores')}
+        fuerza="suave"
+        accessibilityRole="button"
+        accessibilityLabel="Pedir un paseo a un cuidador, según su horario"
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: espacio.xl,
+          marginTop: espacio.xxl,
+          paddingVertical: espacio.xl,
+          paddingHorizontal: espacio.xxl,
+          borderRadius: radio.lg,
+          borderWidth: 1,
+          borderColor: borde.divisor,
+        }}
+      >
+        <Icono nombre="schedule" tamano={20} color={verde.primario} />
+        <View style={{ flex: 1 }}>
+          <Texto variante="cuerpo" color={texto.principal}>
+            Pedir a un cuidador
+          </Texto>
+          <Texto variante="meta" color={texto.terciario}>
+            Según los horarios que tengan libres
+          </Texto>
+        </View>
+        <Icono nombre="chevron_right" tamano={18} color={texto.inactivo} />
+      </PressableScale>
+
       {/* ── El paseo que está pasando ahora ──────────────────────────────── */}
       {/* Justo debajo del CTA, antes de las mascotas y de las solicitudes:
           mientras el perro está fuera, es lo más importante de la pantalla.

@@ -15,6 +15,7 @@ import { Skeleton } from '../../../src/components/Skeleton';
 import StatusBadge from '../../../src/components/StatusBadge';
 import TarjetaEntrega from '../../../src/components/TarjetaEntrega';
 import TarjetaRecorrido from '../../../src/components/TarjetaRecorrido';
+import TarjetaPropuesta from '../../../src/components/TarjetaPropuesta';
 import Texto from '../../../src/components/Texto';
 import {
   useAvanzarEstado,
@@ -24,7 +25,10 @@ import {
 } from '../../../src/api/hooks';
 import {
   cuidadorDebeDevolver,
+  cuidadorDebeResponder,
   cuidadorPuedeAvanzar,
+  duenoEsperaRespuesta,
+  fueRechazada,
   duenoPuedeConfirmar,
   hayQueMostrarEntrega,
   puedeCancelar,
@@ -159,6 +163,21 @@ export default function Seguimiento() {
   const esperando = solicitud.awaitingConfirmation;
   const cuidadorAvanza = !esDueno && cuidadorPuedeAvanzar(solicitud);
   const devolver = !esDueno && cuidadorDebeDevolver(solicitud);
+
+  /**
+   * Cuál de las tres caras del pedido directo toca, si alguna.
+   *
+   * Se resuelve aquí y no dentro de la tarjeta para que la pantalla decida si
+   * la pinta: una tarjeta que se monta siempre y se devuelve vacía deja un
+   * hueco en la composición que no se explica.
+   */
+  const propuesta = !esDueno && cuidadorDebeResponder(solicitud)
+    ? ('cuidador-responde' as const)
+    : esDueno && duenoEsperaRespuesta(solicitud)
+      ? ('dueno-espera' as const)
+      : esDueno && fueRechazada(solicitud)
+        ? ('dueno-rechazada' as const)
+        : null;
   const puedeContactar = solicitud.hiloId !== null;
 
   return (
@@ -323,6 +342,11 @@ export default function Seguimiento() {
           </Card>
         ) : null}
 
+        {/* ── El pedido directo ────────────────────────────────────────── */}
+        {/* Va antes del timeline, porque es lo único de esta pantalla que pide
+            una acción ahora mismo. */}
+        {propuesta ? <TarjetaPropuesta solicitud={solicitud} papel={propuesta} /> : null}
+
         {/* ── Timeline ─────────────────────────────────────────────────── */}
         <Card
           nivel="raised"
@@ -405,7 +429,11 @@ export default function Seguimiento() {
         {/* Ambas partes pueden cancelar en cualquier momento antes de un estado
             terminal. Va sin fondo ni borde, al final y en rojo apagado: tiene
             que estar disponible sin invitar a pulsarlo. */}
-        {puedeCancelar(solicitud) ? (
+        {/* Al cuidador con un pedido sin responder no se le ofrece: ya tiene
+            su salida en la tarjeta de arriba, y la suya además avisa al dueño
+            con un motivo. Dos caminos al mismo sitio, uno de ellos peor, es
+            una elección que nadie quiere tomar. */}
+        {puedeCancelar(solicitud) && propuesta !== 'cuidador-responde' ? (
           <PressableScale
             onPress={() =>
               cancelar.mutate(solicitud.id, { onSuccess: () => router.back() })

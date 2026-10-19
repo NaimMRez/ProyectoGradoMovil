@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,6 +14,7 @@ import { CabeceraDetalle, Divisor } from '../src/components/Pantalla';
 import PhotoPlaceholder from '../src/components/PhotoPlaceholder';
 import PressableScale from '../src/components/PressableScale';
 import SelectorDuracion from '../src/components/SelectorDuracion';
+import { CampoHora, useSelectorHora } from '../src/components/SelectorHora';
 import { useSelectorUbicacion } from '../src/components/SelectorUbicacion';
 import { Skeleton } from '../src/components/Skeleton';
 import { useSelectorFechaHora } from '../src/components/SelectorFechaHora';
@@ -28,10 +29,21 @@ import {
   unirNombres,
 } from '../src/api/mock/formato';
 import { useUsuario } from '../src/estado/sesion';
-import { borde, superficie, texto, verde } from '../src/theme/colors';
+import { borde, intencion, superficie, texto, verde } from '../src/theme/colors';
 import { espacio, radio } from '../src/theme/layout';
 import { curvaCSS, duracion as duracionMotion } from '../src/theme/motion';
-import { DIAS_MAXIMOS } from '../src/utiles/agenda';
+import {
+  ajustarDuracion,
+  DIAS_MAXIMOS,
+  DURACION_MAX,
+  DURACION_MIN,
+} from '../src/utiles/agenda';
+import {
+  inicioDeDia,
+  instanteDe,
+  minutosAHora,
+  minutosDelDia,
+} from '../src/utiles/horario';
 import type { Punto } from '../src/utiles/geo';
 
 const PASOS = ['Mascotas', 'Cuándo y cuánto', 'Ubicación'] as const;
@@ -115,11 +127,51 @@ export default function Publicar() {
   const mascotas = useMascotas();
   const crear = useCrearSolicitud();
 
+  /**
+   * Los parámetros del pedido dirigido, si se entró por ahí.
+   *
+   * La misma pantalla sirve para las dos puertas, y no por ahorrar código: el
+   * formulario es idéntico —las mismas mascotas, la misma dirección, el mismo
+   * precio— y lo único que cambia es si la solicitud sale publicada o pedida a
+   * alguien. Dos pantallas se separarían a la primera corrección que alguien
+   * hiciera en una sola.
+   */
+  const params = useLocalSearchParams<{
+    cuidadorId?: string;
+    cuidadorNombre?: string;
+    /** Inicio del hueco, en ISO. Lleva el día y la hora. */
+    desde?: string;
+    /** Dónde acaba el hueco, en minutos del día. */
+    hastaMin?: string;
+  }>();
+
+  const bloque = useMemo(() => {
+    if (!params.desde || !params.hastaMin) return null;
+
+    const desde = new Date(params.desde);
+    const hastaMin = Number(params.hastaMin);
+    if (Number.isNaN(desde.getTime()) || !Number.isFinite(hastaMin)) return null;
+
+    return { dia: inicioDeDia(desde), desdeMin: minutosDelDia(desde), hastaMin };
+  }, [params.desde, params.hastaMin]);
+
+  const dirigido = Boolean(params.cuidadorId) && bloque !== null;
+
   const [paso, setPaso] = useState(0);
   const [elegidas, setElegidas] = useState<string[]>([]);
   const [fecha, setFecha] = useState<Date | null>(null);
   // En minutos, no en la etiqueta: la barra trabaja con números y el texto lo
   // pone el formateador, que es el mismo que usa el resto de la app.
+  /**
+   * A qué hora empieza el paseo dentro del hueco elegido.
+   *
+   * Sólo en el flujo dirigido. El dueño tocó un bloque de tres horas, no una
+   * hora concreta: dar por hecho que quiere el principio del bloque sería
+   * decidir por él, y en un hueco de 09:00 a 12:00 las 09:00 y las 11:00 son
+   * paseos muy distintos.
+   */
+  const [inicio, setInicio] = useState(() => bloque?.desdeMin ?? 0);
+
   const [duracion, setDuracion] = useState(60);
   // Efectivo por defecto: es lo que se usa en la mayoría de los paseos y lo que
   // la app prometía antes de que hubiera opción.
@@ -169,6 +221,28 @@ export default function Publicar() {
       ? { nombre: autNombre.trim(), relacion: '', telefono: autTelefono.trim() }
       : null;
 
+  /**
+   * La fecha que se manda, venga de donde venga.
+   *
+   * En el mercado abierto la elige el selector de día y hora. En un pedido
+   * dirigido sale del hueco: su día más la hora de inicio que el dueño ajuste
+   * dentro de él.
+   */
+  const fechaFinal = dirigido && bloque ? instanteDe(bloque.dia, inicio) : fecha;
+
+  /**
+   * Cuánto puede durar el paseo sin salirse del hueco.
+   *
+   * Se baja al tramo de quince minutos más cercano por abajo: ofrecer "2 h 50"
+   * porque el hueco acaba a y cincuenta daría un valor que el servidor
+   * rechazaría por no estar en la rejilla.
+   */
+  const duracionMaxima =
+    dirigido && bloque ? ajustarDuracion(bloque.hastaMin - inicio) : DURACION_MAX;
+
+  const noCabe = dirigido && duracion > duracionMaxima;
+
+  const selectorInicio = useSelectorHora('¿A qué hora empieza?', setInicio);
   const selectorFecha = useSelectorFechaHora(fecha, setFecha);
   const selectorUbicacion = useSelectorUbicacion(punto, setPunto);
   // Sin fecha no hay etiqueta que mostrar: el botón invita a elegirla.
@@ -191,12 +265,13 @@ export default function Publicar() {
     // No se llega aquí sin fecha ni sin punto — los pasos 2 y 3 no dejan
     // avanzar sin ellos —, pero el tipo lo permite y una publicación sin
     // cualquiera de los dos sería un registro roto.
-    if (!fecha || !punto) return;
+    if (!fechaFinal || !punto) return;
 
     crear.mutate(
       {
         mascotaIds: elegidas,
-        fechaHora: fecha,
+        fechaHora: fechaFinal,
+        ...(dirigido && params.cuidadorId ? { cuidadorId: params.cuidadorId } : {}),
         duracionMin: duracion,
         metodoPago,
         ...(autorizadoDelPaseo ? { autorizado: autorizadoDelPaseo } : {}),
@@ -263,7 +338,11 @@ export default function Publicar() {
     paso === 0
       ? !faltaMascota
       : paso === 1
-        ? Boolean(fecha)
+        ? // En el flujo dirigido la fecha siempre existe —sale del hueco— así
+          // que lo que hay que comprobar es que el paseo quepa dentro de él.
+          dirigido && bloque
+          ? inicio >= bloque.desdeMin && !noCabe && duracionMaxima >= DURACION_MIN
+          : Boolean(fecha)
         : punto != null && direccion.trim().length > 0;
 
   const avisoRecuento =
@@ -394,33 +473,109 @@ export default function Publicar() {
           <>
             <Pregunta titulo="¿Cuándo y por cuánto?" />
 
-            <View>
-              <Etiqueta>Fecha y hora</Etiqueta>
-              {/* Un solo control, que hace de invitación y de respuesta: dice
-                  "Elegir fecha y hora" mientras no hay nada, y pasa a mostrar
-                  lo elegido en cuanto lo hay. Es el único sitio donde se ve qué
-                  día quedó puesto, así que un rótulo fijo escondería el dato. */}
-              <Chip
-                etiqueta={cuandoEtiqueta}
-                icono="event"
-                activo={Boolean(fecha)}
-                onPress={selectorFecha.abrir}
-              />
-              {/* El selector sólo enseña los días dentro del plazo, así que
-                  no hay nada atenuado que delate el límite. Conviene decirlo
-                  antes de abrirlo, o la tira corta se lee como un fallo. */}
-              <Texto
-                variante="caption"
-                color={texto.terciario}
-                style={{ marginTop: espacio.md }}
-              >
-                {`Hasta ${DIAS_MAXIMOS} días de antelación.`}
-              </Texto>
-            </View>
+            {dirigido && bloque ? (
+              /* En un pedido dirigido el día no se elige: se eligió al tocar el
+                 hueco. Lo que queda por decidir es a qué hora dentro de él, y
+                 dar por hecho el principio del bloque sería decidir por el
+                 dueño — en un hueco de 09:00 a 12:00, las 09:00 y las 11:00 son
+                 paseos muy distintos. */
+              <View>
+                <Etiqueta>Hora del paseo</Etiqueta>
+
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    gap: espacio.lg,
+                    backgroundColor: superficie.aviso,
+                    borderRadius: radio.lg,
+                    paddingVertical: espacio.xl,
+                    paddingHorizontal: espacio.xxl,
+                    marginBottom: espacio.lg,
+                  }}
+                >
+                  <Icono nombre="schedule" tamano={18} color={verde.texto} />
+                  <Texto variante="meta" color={texto.secundario} style={{ flex: 1, lineHeight: 17 }}>
+                    {`${params.cuidadorNombre ?? 'El cuidador'} tiene libre de ` +
+                      `${minutosAHora(bloque.desdeMin)} a ${minutosAHora(bloque.hastaMin)} ` +
+                      `el ${fechaHora(bloque.dia).split(' · ')[0]}.`}
+                  </Texto>
+                </View>
+
+                <View style={{ flexDirection: 'row' }}>
+                  <CampoHora
+                    etiqueta="Empieza a las"
+                    minutos={inicio}
+                    error={inicio < bloque.desdeMin || noCabe}
+                    onPress={() => selectorInicio.abrir(inicio)}
+                  />
+                </View>
+
+                {inicio < bloque.desdeMin ? (
+                  <Texto
+                    variante="meta"
+                    color={intencion.destructivoTexto}
+                    style={{ marginTop: espacio.md }}
+                  >
+                    {`No empieza a trabajar hasta las ${minutosAHora(bloque.desdeMin)}.`}
+                  </Texto>
+                ) : noCabe ? (
+                  <Texto
+                    variante="meta"
+                    color={intencion.destructivoTexto}
+                    style={{ marginTop: espacio.md }}
+                  >
+                    {`Empezando a esa hora caben ${duracionMaxima} minutos como máximo.`}
+                  </Texto>
+                ) : null}
+              </View>
+            ) : (
+              <View>
+                <Etiqueta>Fecha y hora</Etiqueta>
+                {/* Un solo control, que hace de invitación y de respuesta: dice
+                    "Elegir fecha y hora" mientras no hay nada, y pasa a mostrar
+                    lo elegido en cuanto lo hay. Es el único sitio donde se ve
+                    qué día quedó puesto, así que un rótulo fijo escondería el
+                    dato. */}
+                <Chip
+                  etiqueta={cuandoEtiqueta}
+                  icono="event"
+                  activo={Boolean(fecha)}
+                  onPress={selectorFecha.abrir}
+                />
+                {/* El selector sólo enseña los días dentro del plazo, así que
+                    no hay nada atenuado que delate el límite. Conviene decirlo
+                    antes de abrirlo, o la tira corta se lee como un fallo. */}
+                <Texto
+                  variante="caption"
+                  color={texto.terciario}
+                  style={{ marginTop: espacio.md }}
+                >
+                  {`Hasta ${DIAS_MAXIMOS} días de antelación.`}
+                </Texto>
+              </View>
+            )}
 
             <View>
               <Etiqueta>Duración del paseo</Etiqueta>
-              <SelectorDuracion valor={duracion} onCambio={setDuracion} />
+              {/* En un pedido dirigido la barra no pasa del hueco. Se acota
+                  aquí y no en el componente para no tocar su lógica de gestos:
+                  el pulgar vuelve al tope, y la leyenda de abajo explica por
+                  qué en vez de dejarlo como un fallo sin motivo. */}
+              <SelectorDuracion
+                valor={duracion}
+                onCambio={(m) => setDuracion(Math.min(m, duracionMaxima))}
+              />
+              {dirigido ? (
+                <Texto
+                  variante="caption"
+                  color={texto.terciario}
+                  style={{ marginTop: espacio.md }}
+                >
+                  {duracionMaxima < DURACION_MIN
+                    ? 'Empezando a esa hora no cabe ningún paseo.'
+                    : `Hasta ${duracionMaxima} min, que es lo que queda del hueco.`}
+                </Texto>
+              ) : null}
             </View>
 
             {/* ── El precio ────────────────────────────────────────────── */}
@@ -775,7 +930,13 @@ export default function Publicar() {
         }}
       >
         <Button
-          titulo={paso === 2 ? 'Publicar solicitud' : 'Siguiente'}
+          titulo={
+            paso !== 2
+              ? 'Siguiente'
+              : dirigido
+                ? `Pedirle el paseo a ${params.cuidadorNombre ?? 'este cuidador'}`
+                : 'Publicar solicitud'
+          }
           completo
           haptico={paso === 2 ? 'exito' : false}
           cargando={crear.isPending}
@@ -784,6 +945,7 @@ export default function Publicar() {
         />
       </View>
 
+      {selectorInicio.sheet}
       {selectorFecha.sheet}
       {selectorUbicacion.sheet}
     </KeyboardAvoidingView>
