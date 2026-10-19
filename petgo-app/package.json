@@ -46,7 +46,8 @@
     "typecheck": "tsc --noEmit",
     "pruebas": "node --experimental-strip-types --no-warnings pruebas/reglas.mts",
     "contraste": "node pruebas/contraste.mjs",
-    "simulador:ubicacion": "bash scripts/ubicacion-simulador.sh"
+    "simulador:ubicacion": "bash scripts/ubicacion-simulador.sh",
+    "simulador:paseo": "bash scripts/paseo-simulador.sh"
   },
   "private": true
 }
