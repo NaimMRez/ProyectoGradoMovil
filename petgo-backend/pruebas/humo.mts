@@ -5,17 +5,32 @@
  * ésta recorre el sistema entero: HTTP, autenticación, Prisma, PostGIS y las
  * transiciones de estado sobre datos sembrados de verdad.
  *
- * Recorre el flujo que hay que poder defender delante de un tribunal:
+ * Recorre el flujo que hay que poder defender delante de un tribunal, de punta
+ * a punta y **sobre un servicio que la propia prueba crea**:
  *
- *   1. Camila entra y ve sus solicitudes y su bandeja.
- *   2. Diego intenta avanzar la #1042 y **el servidor lo rechaza**, porque ya
- *      marcó el fin del paseo y falta la confirmación de la dueña.
- *   3. Camila confirma y el servicio se cierra. Es el único camino a
- *      `finalizada`.
- *   4. La consulta geoespacial devuelve las solicitudes cercanas ordenadas por
- *      distancia, con las etiquetas ya formateadas.
- *   5. Diego se ofrece a una solicitud publicada y Camila lo elige.
- *   6. El chat de la solicitud acepta un mensaje nuevo.
+ *   1. Camila entra, publica un paseo y ve sus etiquetas ya formateadas.
+ *   2. La consulta geoespacial devuelve las solicitudes cercanas ordenadas por
+ *      distancia.
+ *   3. Diego se ofrece, y Camila lo elige: ahí nace el código de entrega, que
+ *      viaja al dueño y **no** al cuidador.
+ *   4. Diego va en camino. Intenta arrancar el paseo sin el código y el
+ *      servidor lo rechaza; con un código equivocado, también, gastando un
+ *      intento. Con el correcto arranca, y el código se consume.
+ *   5. Diego registra la devolución con su foto. Eso **no** cierra el servicio.
+ *   6. Diego intenta cerrarlo y el servidor lo rechaza: sólo el dueño puede.
+ *      Camila confirma y el servicio se cierra. Es el único camino a
+ *      `finalizada`, y le sube el contador de paseos a Diego.
+ *   7. El chat de la solicitud acepta un mensaje, y la bandeja de Camila ya no
+ *      trae la notificación sobre la que acaba de actuar.
+ *   8. La prueba borra todo lo que creó.
+ *
+ * **Es repetible.** Durante mucho tiempo no lo fue: se apoyaba en la #1042 del
+ * seed y el paso que la cerraba destruía el dato que los demás necesitaban, así
+ * que sólo pasaba una vez por siembra y dejaba basura detrás. Peor que la
+ * molestia, esa basura escondió fallos: hubo pasos que acabaron apoyándose en
+ * los restos de corridas anteriores, y así sobrevivieron semanas un precio
+ * clavado a mano que la tarifa ya había dejado atrás y un paso que pasaba por
+ * casualidad.
  *
  * Requiere el servidor levantado (`npm run dev`) y la base sembrada
  * (`npm run db:seed`).
@@ -118,6 +133,24 @@ const paso = (nombre: string) => {
   console.log(`  ✓ ${nombre}`);
 };
 
+/**
+ * Lo que la corrida va creando, para poder deshacerlo al terminar.
+ *
+ * Vive fuera de `correr()` a propósito: la limpieza va en un `finally`, así que
+ * tiene que alcanzarla **también cuando la prueba falla**. Limpiar sólo al
+ * terminar bien es lo que hacía la primera versión de este desmontaje, y deja
+ * el agujero por el que se ensució la base durante meses: justamente las
+ * corridas que fallan son las que más rastro dejan, porque mueren a mitad del
+ * flujo con un servicio a medio avanzar.
+ */
+const basura: {
+  solicitudes: string[];
+  correos: string[];
+  fotos: string[];
+  /** El contador de Diego antes de que esta corrida lo tocara. */
+  paseosDeDiego: number | null;
+} = { solicitudes: [], correos: [], fotos: [], paseosDeDiego: null };
+
 type Respuesta<T> = { estado: number; cuerpo: T };
 
 async function pedir<T = unknown>(
@@ -161,6 +194,13 @@ type Solicitud = {
   distanciaEtiqueta?: string;
   interesadosEtiqueta: string;
   hitos: { clave: string; fase: string; detalle: string }[];
+  /** El traspaso del perro. `null` cuando no hay ninguno pendiente. */
+  entrega: {
+    codigo: string | null;
+    intentosFallidos: number;
+    agotado: boolean;
+    puedeConfirmarDueno?: boolean;
+  } | null;
 };
 type Error_ = { mensaje: string; clave: string };
 
@@ -209,6 +249,7 @@ async function correr() {
   assert.equal(registro.estado, 201, JSON.stringify(registro.cuerpo));
   assert.equal(registro.cuerpo.usuario.paseosCompletados, 0);
   assert.ok(registro.cuerpo.token);
+  basura.correos.push(correoNuevo);
   paso('el registro crea la cuenta, arranca en cero paseos y devuelve token');
 
   const sinClave = await pedir<Error_>('POST', '/auth/register', {
@@ -286,6 +327,16 @@ async function correr() {
   assert.equal(dentroDePlazo.cuerpo.datos.estado, 'publicada');
   paso(`una dentro del plazo se crea publicada: "${dentroDePlazo.cuerpo.toast}"`);
 
+  /**
+   * La solicitud que esta prueba publica y conduce hasta `finalizada`.
+   *
+   * Todo el flujo del servicio cuelga de aquí, y no de la #1042 del seed: así
+   * la prueba no depende de un estado que ella misma destruye, y puede correr
+   * tantas veces como haga falta sin resembrar.
+   */
+  const nuestra = dentroDePlazo.cuerpo.datos.id;
+  basura.solicitudes.push(nuestra);
+
   // El paseo más largo que admite la barra, de punta a punta: se guarda y
   // vuelve con la etiqueta en horas, no en 180 minutos.
   const tresHoras = await pedir<{ datos: Solicitud; toast: string }>('POST', '/requests', {
@@ -294,6 +345,7 @@ async function correr() {
   });
   assert.equal(tresHoras.estado, 201, JSON.stringify(tresHoras.cuerpo));
   assert.equal(tresHoras.cuerpo.datos.duracionEtiqueta, '3 h');
+  basura.solicitudes.push(tresHoras.cuerpo.datos.id);
   paso('un paseo de 3 horas se crea y se rotula "3 h"');
 
   // ── Subir una foto del tamaño de una de verdad ──────────────────────────
@@ -309,6 +361,7 @@ async function correr() {
   });
   assert.equal(subida.estado, 201, JSON.stringify(subida.cuerpo));
   assert.match(subida.cuerpo.ruta, /^\/archivos\/[0-9a-f-]{36}\.png$/);
+  basura.fotos.push(subida.cuerpo.ruta);
   paso(`una foto de ${(grande.length / 1024 / 1024).toFixed(1)} MB se sube y se guarda como archivo`);
 
   // Y se sirve como estático, sin sesión: una etiqueta <Image> no manda token.
@@ -442,21 +495,44 @@ async function correr() {
   assert.ok(mias.cuerpo.length >= 5, `esperaba 5+, llegaron ${mias.cuerpo.length}`);
   paso(`Camila ve sus ${mias.cuerpo.length} solicitudes`);
 
-  const s1042 = mias.cuerpo.find((s) => s.mascotasEtiqueta === 'Rocco y Luna' && s.estado === 'proceso');
-  assert.ok(s1042, 'no encontré la solicitud en proceso de Rocco y Luna');
-  assert.equal(s1042.awaitingConfirmation, true);
-  assert.equal(s1042.estadoEtiqueta, 'En proceso');
-  assert.equal(s1042.pagoEtiqueta, 'Bs 45');
-  paso('la #1042 está en proceso con awaitingConfirmation activo');
+  // Las etiquetas se comprueban sobre **la solicitud que publicó esta prueba**
+  // y no sobre una del seed. La versión anterior buscaba la #1042 —"Rocco y
+  // Luna", en proceso— y eso ataba la prueba a un dato que ella misma
+  // destruía al cerrarlo: la segunda corrida sin resembrar no encontraba
+  // ninguna en proceso y moría ahí.
+  const enLaLista = mias.cuerpo.find((s) => s.id === nuestra);
+  assert.ok(enLaLista, 'la solicitud recién publicada no salió en la lista de Camila');
+  assert.equal(enLaLista.estado, 'publicada');
+  assert.equal(enLaLista.estadoEtiqueta, 'Publicada');
 
   // El backend manda las etiquetas listas: la app no compone ninguna de éstas.
-  assert.match(s1042.fechaEtiqueta, /^(Hoy|Mañana|Ayer|\w{3} \d+) · \d{2}:\d{2}$/);
-  assert.equal(s1042.duracionEtiqueta, '1 h');
-  paso(`las etiquetas llegan formateadas: "${s1042.fechaEtiqueta}", "${s1042.duracionEtiqueta}"`);
+  assert.equal(enLaLista.duracionEtiqueta, '1 h');
+  // `\p{L}` y no `\w`: la abreviatura del día lleva tilde —"Mié 21"— y `\w` es
+  // sólo [A-Za-z0-9_], así que esta expresión no la aceptaba. No se notaba
+  // porque la solicitud que se miraba antes caía siempre en "Hoy".
+  assert.match(
+    enLaLista.fechaEtiqueta,
+    /^(Hoy|Mañana|Ayer|\p{L}{3} \d+) · \d{2}:\d{2}$/u,
+    `fecha con forma rara: ${enLaLista.fechaEtiqueta}`,
+  );
 
-  const finalPendiente = s1042.hitos.find((h) => h.clave === 'finalizada');
-  assert.equal(finalPendiente?.detalle, 'Esperando confirmación del dueño');
-  paso('el timeline dice que se está esperando la confirmación del dueño');
+  // El importe no se clava a mano. La aritmética de la tarifa ya tiene su
+  // suite en `reglas.mts` —la tabla de valores, el redondeo a múltiplos de 5,
+  // el recargo por perro grande, que el precio crezca con la duración— y
+  // repetirla aquí sólo consigue que tocar una constante rompa dos sitios en
+  // vez de uno. Es el mismo criterio que el contador de paseos de Diego, y por
+  // el mismo escarmiento: estuvo clavado en 'Bs 45' y falló el día que la
+  // tarifa pasó a dar 50 por el mismo paseo.
+  //
+  // Lo que sí le toca comprobar aquí es que el backend mande la etiqueta **ya
+  // compuesta y redondeada**, porque la app la pinta tal cual.
+  assert.match(enLaLista.pagoEtiqueta, /^Bs \d+$/, `etiqueta rara: ${enLaLista.pagoEtiqueta}`);
+  const importe = Number(enLaLista.pagoEtiqueta.slice(3));
+  assert.ok(importe > 0 && importe % 5 === 0, `Bs ${importe} no es múltiplo de 5`);
+  paso(
+    `las etiquetas llegan formateadas: "${enLaLista.fechaEtiqueta}", ` +
+      `"${enLaLista.duracionEtiqueta}", ${enLaLista.pagoEtiqueta}`,
+  );
 
   // ── 3 · Diego entra ──────────────────────────────────────────────────────
   const loginDiego = await pedir<Sesion>('POST', '/auth/login', {
@@ -478,42 +554,8 @@ async function correr() {
   assert.equal(typeof paseos, 'number');
   assert.equal(loginDiego.cuerpo.usuario.metaEtiqueta, `Cuidador · ${paseos} paseos`);
   const diego = loginDiego.cuerpo.token;
+  basura.paseosDeDiego = paseos;
   paso(`Diego inicia sesión con su contador de paseos (${paseos})`);
-
-  // ── 4 · LA REGLA · Diego no puede avanzar ────────────────────────────────
-  const intento = await pedir<Error_>('POST', `/requests/${s1042.id}/advance`, {
-    token: diego,
-  });
-  assert.equal(intento.estado, 409, `esperaba 409, llegó ${intento.estado}`);
-  assert.match(intento.cuerpo.mensaje, /falta que el dueño/i);
-  paso(`el servidor bloquea al cuidador: "${intento.cuerpo.mensaje}"`);
-
-  // ── 5 · LA REGLA · Diego tampoco puede cerrar el servicio ────────────────
-  const intentoCerrar = await pedir<Error_>('POST', `/requests/${s1042.id}/confirm`, {
-    token: diego,
-  });
-  assert.equal(intentoCerrar.estado, 403);
-  assert.match(intentoCerrar.cuerpo.mensaje, /sólo el dueño/i);
-  paso(`sólo el dueño cierra: "${intentoCerrar.cuerpo.mensaje}"`);
-
-  // ── 6 · LA REGLA · Camila sí ─────────────────────────────────────────────
-  const confirmacion = await pedir<{ datos: Solicitud; toast: string }>(
-    'POST',
-    `/requests/${s1042.id}/confirm`,
-    { token: camila },
-  );
-  assert.equal(confirmacion.estado, 200, JSON.stringify(confirmacion.cuerpo));
-  assert.equal(confirmacion.cuerpo.datos.estado, 'finalizada');
-  assert.equal(confirmacion.cuerpo.datos.awaitingConfirmation, false);
-  assert.equal(confirmacion.cuerpo.toast, 'Servicio de Rocco y Luna finalizado');
-  paso(`Camila cierra el servicio: "${confirmacion.cuerpo.toast}"`);
-
-  const dosVeces = await pedir<Error_>('POST', `/requests/${s1042.id}/confirm`, {
-    token: camila,
-  });
-  assert.equal(dosVeces.estado, 409);
-  assert.match(dosVeces.cuerpo.mensaje, /ya está finalizado/i);
-  paso('confirmar dos veces devuelve "El servicio ya está finalizado"');
 
   // ── 7 · La consulta geoespacial ──────────────────────────────────────────
   // Diego está en Sarco. Con radio de 5 km debe ver las solicitudes publicadas
@@ -563,8 +605,17 @@ async function correr() {
   paso('el feed excluye las solicitudes propias');
 
   // ── 8 · Interés y elección ───────────────────────────────────────────────
-  const publicada = cercanas.cuerpo.find((s) => s.estado === 'publicada');
-  assert.ok(publicada, 'no hay ninguna solicitud publicada cerca');
+  // Se usa **la solicitud que publicó esta prueba**, y no "la primera publicada
+  // que salga cerca". Esa versión dependía del azar de lo que hubiera en la
+  // base: el seed ya le pone tres interesados a la #1040 —Luis, Ana y
+  // **Diego**— y resulta ser la publicada más cercana a Diego, así que
+  // ofrecerse otra vez devuelve 409 `yaOfrecido`. Pasaba sólo porque la base
+  // arrastraba restos de corridas anteriores, y entre ellos la más cercana era
+  // una solicitud sin interesados. Contra una base recién sembrada fallaba
+  // siempre, que es como se descubrió.
+  const publicada = cercanas.cuerpo.find((s) => s.id === dentroDePlazo.cuerpo.datos.id);
+  assert.ok(publicada, 'la solicitud que publicó esta prueba no salió en el feed de Diego');
+  paso('la solicitud recién publicada aparece en el feed del cuidador');
 
   const interes = await pedir<{ toast: string }>('POST', `/requests/${publicada.id}/interest`, {
     token: diego,
@@ -583,7 +634,11 @@ async function correr() {
   );
   paso('nadie se ofrece a su propia solicitud');
 
-  // ── 9 · Chat ─────────────────────────────────────────────────────────────
+  // ── 8c · El chat del servicio ───────────────────────────────────────────
+  //
+  // Va **antes** de cerrar el servicio, y no después: una vez finalizado, el
+  // servidor rechaza mensajes nuevos con 403 "Este servicio ya terminó". El
+  // hilo existe desde que hay un interés, así que éste es su sitio natural.
   const hilos = await pedir<{ id: string; vinculoEtiqueta: string; ultimoMensaje: string }[]>(
     'GET',
     '/conversations',
@@ -591,10 +646,17 @@ async function correr() {
   );
   assert.equal(hilos.estado, 200);
   assert.ok(hilos.cuerpo.length > 0, 'Camila no tiene conversaciones');
-  assert.match(hilos.cuerpo[0]!.vinculoEtiqueta, /^Solicitud #\d+ · /);
-  paso(`el hilo se identifica por su solicitud: "${hilos.cuerpo[0]!.vinculoEtiqueta}"`);
 
-  const hiloId = hilos.cuerpo[0]!.id;
+  // El hilo de **nuestra** solicitud, no `hilos[0]`. Con el primero de la
+  // lista, el mensaje de más abajo acababa en una conversación del seed según
+  // cómo quedara el orden, y ahí se quedaba corrida tras corrida. Colgado de
+  // nuestra solicitud, la limpieza del final se lo lleva por cascada.
+  const nuestroHilo = hilos.cuerpo.find((h) => h.vinculoEtiqueta.includes(enLaLista.codigo));
+  assert.ok(nuestroHilo, `ningún hilo habla de la solicitud ${enLaLista.codigo}`);
+  assert.match(nuestroHilo.vinculoEtiqueta, /^Solicitud #\d+ · /);
+  paso(`el hilo se identifica por su solicitud: "${nuestroHilo.vinculoEtiqueta}"`);
+
+  const hiloId = nuestroHilo.id;
   const enviado = await pedir<{ texto: string; horaEtiqueta: string }>(
     'POST',
     `/conversations/${hiloId}/messages`,
@@ -621,19 +683,181 @@ async function correr() {
   assert.equal(ajeno.estado, 403);
   paso('un tercero no puede leer una conversación ajena');
 
-  // ── 10 · Notificaciones ──────────────────────────────────────────────────
-  const avisos = await pedir<{ tipo: string; horaEtiqueta: string; accionEtiqueta?: string }[]>(
-    'GET',
-    '/notifications',
+  // ── 8b · Camila elige a Diego ────────────────────────────────────────────
+  //
+  // Desde aquí la prueba **monta su propio servicio** y lo conduce hasta el
+  // final: aceptar, ir en camino, el código en la puerta, la devolución con
+  // foto y el cierre del dueño. Antes todo esto se apoyaba en la #1042 del
+  // seed, y el paso que cerraba el servicio destruía el dato que los pasos
+  // anteriores necesitaban — así que la suite sólo pasaba una vez por siembra.
+  const interesados = await pedir<
+    { id: string; cuidador: Usuario; mensaje: string; distanciaEtiqueta: string }[]
+  >('GET', `/requests/${nuestra}/interests`, { token: camila });
+  assert.equal(interesados.estado, 200, JSON.stringify(interesados.cuerpo));
+  const deDiego = interesados.cuerpo.find(
+    (i) => i.cuidador.id === loginDiego.cuerpo.usuario.id,
+  );
+  assert.ok(deDiego, 'el interés de Diego no aparece en la lista de Camila');
+  assert.equal(deDiego.mensaje, 'Puedo pasar 10 minutos antes.');
+  paso(`Camila ve el interés de Diego ${deDiego.distanciaEtiqueta}`);
+
+  const ajenaLista = await pedir<Error_>('GET', `/requests/${nuestra}/interests`, {
+    token: diego,
+  });
+  assert.equal(ajenaLista.estado, 404, 'los interesados sólo los ve el dueño');
+  paso('un cuidador no puede ver la lista de interesados');
+
+  const elegido = await pedir<{ datos: Solicitud; toast: string }>(
+    'POST',
+    `/requests/${nuestra}/interests/${deDiego.id}/accept`,
     { token: camila },
   );
+  assert.equal(elegido.estado, 200, JSON.stringify(elegido.cuerpo));
+  assert.equal(elegido.cuerpo.datos.estado, 'aceptada');
+  paso(`Camila elige a Diego: "${elegido.cuerpo.toast}"`);
+
+  // ── 8d · El código nace al aceptar, y sólo lo ve el dueño ───────────────
+  const codigo = elegido.cuerpo.datos.entrega?.codigo;
+  assert.ok(codigo, 'el dueño tendría que recibir el código al aceptar');
+  assert.match(codigo, /^\d{4}$/);
+  assert.equal(elegido.cuerpo.datos.entrega?.intentosFallidos, 0);
+  paso('al aceptar nace el código de cuatro dígitos y le llega al dueño');
+
+  // Y al cuidador no. Ésta es la mitad del mecanismo: si Diego pudiera leerlo,
+  // teclearlo no probaría que estuvo en la puerta.
+  const comoDiego = await pedir<Solicitud>('GET', `/requests/${nuestra}`, { token: diego });
+  assert.equal(comoDiego.estado, 200, JSON.stringify(comoDiego.cuerpo));
+  assert.ok(comoDiego.cuerpo.entrega, 'el cuidador tiene que ver que hay entrega pendiente');
+  assert.equal(comoDiego.cuerpo.entrega.codigo, null, 'el código viajó al cuidador');
+  paso('el cuidador ve que hay una entrega pendiente, pero no el código');
+
+  // ── 8e · En camino, y el código en la puerta ────────────────────────────
+  const enCamino = await pedir<{ datos: Solicitud }>('POST', `/requests/${nuestra}/advance`, {
+    token: diego,
+  });
+  assert.equal(enCamino.estado, 200, JSON.stringify(enCamino.cuerpo));
+  assert.equal(enCamino.cuerpo.datos.estado, 'enCamino');
+  paso('Diego avanza a "En camino", el único paso que da solo');
+
+  // De ahí no pasa por su cuenta: el único camino a `proceso` es el código.
+  const sinCodigo = await pedir<Error_>('POST', `/requests/${nuestra}/advance`, { token: diego });
+  assert.equal(sinCodigo.estado, 409, `esperaba 409, llegó ${sinCodigo.estado}`);
+  assert.match(sinCodigo.cuerpo.mensaje, /c[óo]digo/i);
+  paso(`sin el código el paseo no arranca: "${sinCodigo.cuerpo.mensaje}"`);
+
+  const malCodigo = await pedir<Error_>('POST', `/requests/${nuestra}/handover`, {
+    token: diego,
+    cuerpo: { codigo: codigo === '0000' ? '1111' : '0000' },
+  });
+  assert.equal(malCodigo.estado, 409, JSON.stringify(malCodigo.cuerpo));
+  assert.equal(malCodigo.cuerpo.clave, 'codigoIncorrecto');
+  assert.match(malCodigo.cuerpo.mensaje, /intento/i, 'tiene que decir cuántos intentos quedan');
+  paso(`un código equivocado gasta un intento: "${malCodigo.cuerpo.mensaje}"`);
+
+  const cortito = await pedir<Error_>('POST', `/requests/${nuestra}/handover`, {
+    token: diego,
+    cuerpo: { codigo: '12' },
+  });
+  assert.equal(cortito.estado, 400, 'dos dígitos no pueden gastar un intento');
+  paso('un código mal formado se rechaza antes de contar como intento');
+
+  const entregado = await pedir<{ datos: Solicitud; toast: string }>(
+    'POST',
+    `/requests/${nuestra}/handover`,
+    { token: diego, cuerpo: { codigo } },
+  );
+  assert.equal(entregado.estado, 200, JSON.stringify(entregado.cuerpo));
+  assert.equal(entregado.cuerpo.datos.estado, 'proceso');
+  assert.equal(entregado.cuerpo.datos.entrega, null, 'el código tiene que morir al usarse');
+  paso(`con el código correcto arranca el paseo: "${entregado.cuerpo.toast}"`);
+
+  // ── 8f · La devolución, con foto ────────────────────────────────────────
+  // En proceso tampoco avanza solo: le falta registrar la devolución.
+  const sinDevolucion = await pedir<Error_>('POST', `/requests/${nuestra}/advance`, {
+    token: diego,
+  });
+  assert.equal(sinDevolucion.estado, 409);
+  assert.match(sinDevolucion.cuerpo.mensaje, /devoluci[óo]n/i);
+  paso(`en proceso tampoco avanza solo: "${sinDevolucion.cuerpo.mensaje}"`);
+
+  const sinFoto = await pedir<Error_>('POST', `/requests/${nuestra}/return`, {
+    token: diego,
+    cuerpo: { receptor: 'dueno' },
+  });
+  assert.equal(sinFoto.estado, 400, 'la foto de la devolución es obligatoria');
+  paso('una devolución sin foto se rechaza con 400');
+
+  // Reaprovecha la foto que ya se subió arriba: es una ruta válida de PetGo,
+  // que es lo único que el servidor acepta en este campo.
+  const devuelto = await pedir<{ datos: Solicitud; toast: string }>(
+    'POST',
+    `/requests/${nuestra}/return`,
+    {
+      token: diego,
+      cuerpo: {
+        fotoRuta: subida.cuerpo.ruta,
+        receptor: 'dueno',
+        comentario: 'Todo bien, tomó agua al volver.',
+      },
+    },
+  );
+  assert.equal(devuelto.estado, 200, JSON.stringify(devuelto.cuerpo));
+  assert.equal(devuelto.cuerpo.datos.estado, 'proceso', 'la devolución no cierra el servicio');
+  assert.equal(devuelto.cuerpo.datos.awaitingConfirmation, true);
+  paso(`Diego registra la devolución con su foto: "${devuelto.cuerpo.toast}"`);
+
+  // ── 8g · LA REGLA · el cuidador no cierra, el dueño sí ──────────────────
+  const intento = await pedir<Error_>('POST', `/requests/${nuestra}/advance`, { token: diego });
+  assert.equal(intento.estado, 409, `esperaba 409, llegó ${intento.estado}`);
+  assert.match(intento.cuerpo.mensaje, /falta que el dueño/i);
+  paso(`el servidor bloquea al cuidador: "${intento.cuerpo.mensaje}"`);
+
+  const intentoCerrar = await pedir<Error_>('POST', `/requests/${nuestra}/confirm`, {
+    token: diego,
+  });
+  assert.equal(intentoCerrar.estado, 403);
+  assert.match(intentoCerrar.cuerpo.mensaje, /sólo el dueño/i);
+  paso(`sólo el dueño cierra: "${intentoCerrar.cuerpo.mensaje}"`);
+
+  const confirmacion = await pedir<{ datos: Solicitud; toast: string }>(
+    'POST',
+    `/requests/${nuestra}/confirm`,
+    { token: camila },
+  );
+  assert.equal(confirmacion.estado, 200, JSON.stringify(confirmacion.cuerpo));
+  assert.equal(confirmacion.cuerpo.datos.estado, 'finalizada');
+  assert.equal(confirmacion.cuerpo.datos.awaitingConfirmation, false);
+  assert.match(confirmacion.cuerpo.toast, /finalizado$/);
+  paso(`Camila cierra el servicio: "${confirmacion.cuerpo.toast}"`);
+
+  const dosVeces = await pedir<Error_>('POST', `/requests/${nuestra}/confirm`, { token: camila });
+  assert.equal(dosVeces.estado, 409);
+  assert.match(dosVeces.cuerpo.mensaje, /ya está finalizado/i);
+  paso('confirmar dos veces devuelve "El servicio ya está finalizado"');
+
+  // El cierre le sube el contador a Diego. Es el efecto que su perfil pinta, y
+  // la limpieza del final lo devuelve a donde estaba.
+  const diegoDespues = await pedir<Sesion>('POST', '/auth/login', {
+    cuerpo: { correo: 'diego.r@gmail.com', clave: 'petgo1234' },
+  });
+  assert.equal(diegoDespues.cuerpo.usuario.paseosCompletados, (paseos ?? 0) + 1);
+  paso(`cerrar el servicio le sube el contador: ${paseos} → ${(paseos ?? 0) + 1}`);
+
+  // ── 10 · Notificaciones ──────────────────────────────────────────────────
+  const avisos = await pedir<
+    { tipo: string; horaEtiqueta: string; solicitudId: string | null; accionEtiqueta?: string }[]
+  >('GET', '/notifications', { token: camila });
   assert.equal(avisos.estado, 200);
   assert.ok(avisos.cuerpo.length > 0);
   paso(`la bandeja trae ${avisos.cuerpo.length} avisos`);
 
-  // La de confirmación desapareció al cerrar el servicio: ya se actuó sobre ella.
+  // La de confirmación desapareció al cerrar el servicio: ya se actuó sobre
+  // ella. Se mira sólo la de **nuestra** solicitud: el seed deja otra pendiente
+  // en la #1042 a propósito, para que la bandeja tenga ese caso, y contarlas
+  // todas hacía fallar esta comprobación en cuanto la prueba dejó de cerrar la
+  // #1042.
   assert.equal(
-    avisos.cuerpo.filter((n) => n.tipo === 'confirmar').length,
+    avisos.cuerpo.filter((n) => n.tipo === 'confirmar' && n.solicitudId === nuestra).length,
     0,
     'la notificación de confirmar sigue ahí después de confirmar',
   );
@@ -644,11 +868,79 @@ async function correr() {
     paso(`el backend decide el botón: "${conAccion.accionEtiqueta}"`);
   }
 
-  console.log(`\n${ok} comprobaciones pasaron contra la API real.\n`);
 }
 
-correr().catch((error) => {
-  console.error('\nLa prueba de humo falló:\n');
-  console.error(error instanceof Error ? error.message : error);
-  process.exit(1);
-});
+/**
+ * Deshace lo que la corrida creó.
+ *
+ * Es el único bloque que no habla por HTTP. La API no expone borrar una
+ * solicitud ni una cuenta —y con razón, nadie debería poder— así que el
+ * desmontaje va por Prisma. Sólo contra la base local: apuntando `PETGO_API` a
+ * otro servidor, esto no toca nada, porque la base que hay aquí al lado no
+ * sería la suya.
+ *
+ * Antes de que existiera, cada corrida dejaba dos solicitudes, una cuenta, una
+ * foto de 3 MB en disco y un paseo de más en el contador de Diego. Y eso no era
+ * sólo suciedad: **enmascaraba fallos**. Hubo pasos que acabaron apoyándose en
+ * los restos de corridas anteriores en vez de en datos sembrados, y así
+ * sobrevivieron semanas un precio clavado a mano que la tarifa ya había dejado
+ * atrás y un paso que pasaba por casualidad.
+ */
+async function limpiar() {
+  if (!/^https?:\/\/(localhost|127\.0\.0\.1)([:/]|$)/.test(BASE)) return;
+
+  const { prisma } = await import('../src/lib/prisma.js');
+  const { CARPETA_ARCHIVOS } = await import('../src/lib/archivos.js');
+  const { unlink } = await import('node:fs/promises');
+  const { join, basename } = await import('node:path');
+
+  try {
+    // Las solicitudes que publicó, por id. Las cascadas se llevan el interés,
+    // el hilo con sus mensajes, los eventos y las notificaciones.
+    if (basura.solicitudes.length > 0) {
+      await prisma.solicitud.deleteMany({ where: { id: { in: basura.solicitudes } } });
+    }
+
+    // Las cuentas que registró.
+    if (basura.correos.length > 0) {
+      await prisma.usuario.deleteMany({ where: { correo: { in: basura.correos } } });
+    }
+
+    // El contador de Diego, de vuelta a donde estaba. La prueba comprueba que
+    // cerrar el servicio lo sube; dejarlo subido haría que cada corrida
+    // inflara su reputación en el seed.
+    if (basura.paseosDeDiego !== null) {
+      await prisma.usuario.update({
+        where: { correo: 'diego.r@gmail.com' },
+        data: { paseosCompletados: basura.paseosDeDiego },
+      });
+    }
+
+    // Y las fotos que subió, que si no se quedan en disco para siempre.
+    for (const foto of basura.fotos) {
+      await unlink(join(CARPETA_ARCHIVOS, basename(foto))).catch(() => {});
+    }
+
+    console.log(
+      `  · limpieza: ${basura.solicitudes.length} solicitudes, ` +
+        `${basura.correos.length} cuenta(s), ${basura.fotos.length} foto(s), ` +
+        'y el contador de Diego de vuelta',
+    );
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+correr()
+  .then(async () => {
+    await limpiar();
+    console.log(`\n${ok} comprobaciones pasaron contra la API real.\n`);
+  })
+  .catch(async (error) => {
+    console.error('\nLa prueba de humo falló:\n');
+    console.error(error instanceof Error ? error.message : error);
+    // Se limpia igual. Un fallo no tiene por qué dejar rastro en la base, y si
+    // la limpieza también falla, el fallo que importa es el de arriba.
+    await limpiar().catch((e) => console.error('\n(y la limpieza falló)', e));
+    process.exit(1);
+  });
