@@ -91,6 +91,7 @@ async function sembrar() {
   // El orden importa aunque haya `onDelete: Cascade`: borrar desde arriba deja
   // el log más legible y no depende de que las cascadas estén bien puestas.
   await prisma.notificacion.deleteMany();
+  await prisma.horarioCuidador.deleteMany();
   await prisma.mensaje.deleteMany();
   await prisma.interes.deleteMany();
   await prisma.eventoEstado.deleteMany();
@@ -102,7 +103,11 @@ async function sembrar() {
   // Los códigos del seed se fijan a mano más abajo, así que la secuencia tiene
   // que arrancar por encima del más alto: si no, la primera solicitud que
   // publique un usuario chocaría contra el índice único de `codigo`.
-  await prisma.$executeRawUnsafe('ALTER SEQUENCE "requests_codigo_seq" RESTART WITH 1049');
+  //
+  // **Hay que moverlo cada vez que se siembra una solicitud más.** Al añadir la
+  // #1049 —el pedido directo— esto seguía en 1049, así que la segunda solicitud
+  // que alguien publicara habría reventado contra ella.
+  await prisma.$executeRawUnsafe('ALTER SEQUENCE "requests_codigo_seq" RESTART WITH 1050');
 
   const claveHash = await bcrypt.hash(CLAVE, 12);
 
@@ -281,6 +286,52 @@ async function sembrar() {
       tamano: Tamano.grande,
       peso: '28 kg',
     },
+  });
+
+  console.log('Horarios…');
+
+  /**
+   * La semana declarada de cada cuidador, para que la reserva dirigida tenga
+   * algo que enseñar desde el primer arranque.
+   *
+   * Los tres tienen formas distintas a propósito, porque lo que hay que poder
+   * demostrar es el cálculo y no el caso bonito:
+   *
+   * - **Diego** trabaja de mañana y de tarde con el almuerzo en medio. Es el
+   *   caso de dos tramos en un mismo día.
+   * - **Ana** hace jornadas largas de un tirón, de martes a sábado.
+   * - **Luis** sólo los fines de semana. Sirve para ver que un cuidador
+   *   desaparece del buscador los días que no declaró.
+   *
+   * 0 = domingo, la convención de `Date.getUTCDay()`.
+   */
+  const MANANA = { desdeMin: 8 * 60, hastaMin: 12 * 60 };
+  const TARDE = { desdeMin: 14 * 60, hastaMin: 18 * 60 };
+
+  await prisma.horarioCuidador.createMany({
+    data: [
+      // Diego: lunes a viernes, partido.
+      ...[1, 2, 3, 4, 5].flatMap((diaSemana) => [
+        { cuidadorId: diego.id, diaSemana, ...MANANA },
+        { cuidadorId: diego.id, diaSemana, ...TARDE },
+      ]),
+
+      // Ana: martes a sábado, de 09:00 a 19:00 sin cortes.
+      ...[2, 3, 4, 5, 6].map((diaSemana) => ({
+        cuidadorId: ana.id,
+        diaSemana,
+        desdeMin: 9 * 60,
+        hastaMin: 19 * 60,
+      })),
+
+      // Luis: sábado y domingo, de 07:00 a 13:00.
+      ...[6, 0].map((diaSemana) => ({
+        cuidadorId: luis.id,
+        diaSemana,
+        desdeMin: 7 * 60,
+        hastaMin: 13 * 60,
+      })),
+    ],
   });
 
   console.log('Solicitudes…');
@@ -529,6 +580,38 @@ async function sembrar() {
 
   for (const datos of publicadas) await crearSolicitud(datos);
 
+  /**
+   * #1049 · Un pedido directo esperando respuesta.
+   *
+   * Es el caso que demuestra la segunda puerta de entrada: Camila no publicó
+   * este paseo, se lo pidió a Diego dentro de su horario de mañana. Entra como
+   * Diego y verás el pedido con sus dos salidas; acéptalo y nace el código de
+   * entrega, o di que no puedes y la solicitud se cancela **sin** repartirse
+   * entre otros cuidadores.
+   *
+   * La hora cae dentro del tramo de mañana que Diego declaró arriba —08:00 a
+   * 12:00— porque si no el servidor rechazaría el mismo pedido al reintentarlo
+   * desde la app, y el seed estaría enseñando un estado que el sistema no deja
+   * alcanzar.
+   */
+  const s1049 = await crearSolicitud({
+    codigo: 1049,
+    duenoId: camila.id,
+    cuidadorId: diego.id,
+    mascotaIds: [momo.id],
+    // Mañana a las 09:00. `enDias(1, …)` cae siempre dentro de la ventana de
+    // siete días, y las 09:00 dentro del tramo de mañana de Diego.
+    fechaHora: enDias(1, 9, 0),
+    duracionMin: 60,
+    direccion: 'Av. América #1204',
+    zona: 'Sarco',
+    lat: -17.383,
+    lng: -66.175,
+    notas: 'Momo tira un poco al principio.',
+    estado: EstadoServicio.propuesta,
+    eventos: [{ estado: EstadoServicio.propuesta, haceMin: 25 }],
+  });
+
   console.log('Intereses…');
 
   // Tres cuidadores se ofrecieron a la #1040: es el caso que demuestra que el
@@ -685,6 +768,18 @@ async function sembrar() {
         leida: true,
         creadoEn: haceMinutos(412),
       },
+      {
+        // El pedido directo. Lleva botón "Responder" en la bandeja, y hasta que
+        // Diego conteste ese hueco le queda bloqueado para los demás.
+        usuarioId: diego.id,
+        tipo: TipoNotificacion.propuesta,
+        titulo: 'Te pidieron el paseo de Momo',
+        cuerpo:
+          'Solicitud #1049 · mañana a las 09:00 en Av. América #1204. Acepta o avisa que no puedes.',
+        solicitudId: s1049.id,
+        leida: false,
+        creadoEn: haceMinutos(25),
+      },
     ],
   });
 
@@ -707,9 +802,15 @@ Listo.
     Cuidador    diego.r@gmail.com
     Cuidadora   ana.p@gmail.com
 
+  Horarios      Diego lun-vie partido · Ana mar-sáb 09-19 · Luis fines de semana
+
   La #1042 (Rocco y Luna) quedó en 'proceso' con awaitingConfirmation activo.
   Entra como Camila, abre Notificaciones y pulsa "Confirmar": ése es el caso
   que demuestra la regla del cliente.
+
+  La #1049 (Momo) es un pedido directo esperando respuesta. Entra como Diego:
+  acéptalo y nace el código de entrega, o di que no puedes y se cancela sin
+  repartirse entre otros cuidadores.
 `);
 }
 

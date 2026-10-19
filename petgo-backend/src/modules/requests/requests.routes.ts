@@ -9,11 +9,13 @@ import {
   filtrosCercanasSchema,
   idSolicitudSchema,
   listaSolicitudesSchema,
+  respuestaPropuestaSchema,
   type CodigoEntrega,
   type DatosDevolucionEntrada,
   type CrearSolicitud,
   type FiltroLista,
   type FiltrosCercanas,
+  type RespuestaPropuesta,
 } from './requests.schemas.js';
 import * as servicio from './requests.service.js';
 
@@ -134,6 +136,24 @@ rutasSolicitudes.post(
     const { usuarioId } = sesionDe(req);
     const datos = req.body as DatosDevolucionEntrada;
     res.json(await servicio.registrarDevolucion(paramDe(req, 'id'), usuarioId, datos));
+  }),
+);
+
+/**
+ * La respuesta del cuidador a un pedido directo: una ruta para el sí y el no.
+ *
+ * `{ acepta: true }` lleva a `aceptada` y crea el código de entrega;
+ * `{ acepta: false, motivo? }` lleva a `cancelada` sin republicar la solicitud,
+ * porque el dueño eligió a este cuidador a propósito.
+ */
+rutasSolicitudes.post(
+  '/:id/proposal',
+  validar(idSolicitudSchema, 'params'),
+  validar(respuestaPropuestaSchema, 'body'),
+  asincrono(async (req, res) => {
+    const { usuarioId } = sesionDe(req);
+    const respuesta = req.body as RespuestaPropuesta;
+    res.json(await servicio.responderPropuesta(paramDe(req, 'id'), usuarioId, respuesta));
   }),
 );
 

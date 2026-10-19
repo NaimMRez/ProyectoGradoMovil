@@ -40,7 +40,13 @@ export type ClaveError =
   // esta clave distingue "el paseo terminó mientras subía" de un fallo de red,
   // y deja de insistir en vez de reintentar un lote que ya no cabe.
   | 'paseoNoEnCurso'
-  | 'faltaDevolucion';
+  | 'faltaDevolucion'
+  // La reserva dirigida: el cuidador tiene un pedido sin responder, o ya lo
+  // respondió y vuelve a intentarlo.
+  | 'faltaResponder'
+  | 'yaRespondida'
+  // El hueco se ocupó entre que el dueño lo vio y lo pidió.
+  | 'huecoOcupado';
 
 export class ErrorHttp extends Error {
   constructor(

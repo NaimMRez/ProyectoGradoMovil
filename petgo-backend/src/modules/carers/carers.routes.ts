@@ -131,18 +131,24 @@ rutasCuidadores.get(
       origen: await origenDe(usuarioId),
     });
 
-    const ventana = FRANJAS[franja];
-
     res.json({
       cuidadores,
       /** Lo que se preguntó, redactado, para que la pantalla no lo recomponga. */
-      // `diaSemanaDe` y no `getUTCDay()` sobre `inicioDelDia`: aquél pasa por
-      // `enBolivia` antes de leer, y éste devuelve un instante UTC real —las
-      // 04:00 UTC de ese día— cuyo día UTC coincide con el boliviano sólo por
-      // suerte. Es la trampa que documenta `lib/fechas.ts`.
-      busquedaEtiqueta:
-        `${DIAS_LARGOS[diaSemanaDe(fecha)]} · ${franja} ` +
-        `(${minutosAHora(ventana.desdeMin)} a ${minutosAHora(ventana.hastaMin)})`,
+      /**
+       * Lo que se preguntó, en los términos en que se preguntó.
+       *
+       * **Sin las horas de la franja.** "mañana" va de 00:00 a 12:00 porque las
+       * tres franjas parten el día entero y así ningún horario queda fuera de
+       * toda búsqueda, pero anunciar "mañana (00:00 a 12:00)" hace pensar que
+       * alguien pasea perros a medianoche. El nombre de la franja ya dice lo
+       * que el dueño eligió; los bordes son de la implementación.
+       *
+       * `diaSemanaDe` y no `getUTCDay()` sobre `inicioDelDia`: aquél pasa por
+       * `enBolivia` antes de leer, y éste devuelve un instante UTC real —las
+       * 04:00 UTC de ese día— cuyo día UTC coincide con el boliviano sólo por
+       * suerte. Es la trampa que documenta `lib/fechas.ts`.
+       */
+      busquedaEtiqueta: `${DIAS_LARGOS[diaSemanaDe(fecha)]} por la ${franja}`,
       vacioEtiqueta:
         'Ningún cuidador tiene ese rato libre. Prueba otra franja u otro día.',
     });

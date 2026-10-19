@@ -19,10 +19,18 @@ export const rutasNotificaciones = Router();
 
 rutasNotificaciones.use(exigirSesion);
 
-/** Sólo dos tipos llevan acción; los demás son informativos. */
+/** Los tipos que llevan botón; los demás son informativos. */
 const ACCION: Partial<Record<TipoNotificacion, string>> = {
   interes: 'Aceptar',
   confirmar: 'Confirmar',
+  // El pedido directo lleva "Responder" y no "Aceptar": desde la bandeja el
+  // cuidador va a la solicitud, donde están las dos salidas. Un botón que
+  // dijera "Aceptar" aceptaría un paseo sin que llegara a ver la dirección ni
+  // la hora, que es justo lo que tiene que mirar antes de decidir.
+  propuesta: 'Responder',
+  // El rechazo también, porque el dueño se quedó sin paseo y la salida está en
+  // el detalle: los otros huecos de ese mismo cuidador.
+  rechazada: 'Ver',
 };
 
 type FilaNotificacion = {

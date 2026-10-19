@@ -17,6 +17,15 @@ import { errorConflicto, errorProhibido } from '../lib/errores.js';
  *
  * 1. `publicada → aceptada → enCamino → proceso → finalizada`.
  *    `cancelada` es terminal y alcanzable desde cualquier punto.
+ * 1b. **Hay una segunda puerta de entrada: `propuesta → aceptada`.** El dueño
+ *    le pide el paseo a un cuidador concreto, dentro de su horario declarado, y
+ *    el cuidador responde. Las dos puertas desembocan en `aceptada` y de ahí
+ *    todo lo demás es idéntico — el código, el recorrido, la devolución, el
+ *    cierre del dueño. Lo único que cambia es quién toma la iniciativa.
+ *    Si el cuidador dice que no, la solicitud va a `cancelada` y **no** se
+ *    publica para otros: el dueño eligió a ése a propósito, y repartir su
+ *    paseo entre desconocidos no es lo que pidió. Conserva el `cuidadorId`
+ *    para que su detalle pueda ofrecer los otros huecos de ese mismo cuidador.
  * 2. El cuidador pasa de `aceptada` a `enCamino` él solo. Es el único avance
  *    unilateral que queda, y lo es porque sólo informa.
  * 3. **`→ proceso` no se alcanza con un botón: hace falta el código de cuatro
@@ -405,6 +414,17 @@ export function resolverAccionCuidador(
     );
   }
 
+  // Regla 1b: desde `propuesta` no se avanza, se responde. `SECUENCIA` no
+  // incluye ese estado —es una entrada paralela, no un paso intermedio— así
+  // que sin este caso el cuidador recibiría el "no puedes avanzar" genérico de
+  // más abajo, que no le dice qué hacer.
+  if (solicitud.estado === EstadoServicio.propuesta) {
+    throw errorConflicto(
+      'Este paseo te lo pidieron a ti: acéptalo o dile al dueño que no puedes',
+      'faltaResponder',
+    );
+  }
+
   // Regla 3: el paso a `proceso` es el traspaso del perro, y ése no lo da un
   // botón. Antes sí, y era el agujero del flujo: el cuidador declaraba por su
   // cuenta que tenía el perro en la mano.
@@ -468,6 +488,35 @@ export function exigirPuedeCancelar(
 
   if (solicitud.estado === EstadoServicio.cancelada) {
     throw errorConflicto('El servicio ya estaba cancelado');
+  }
+}
+
+/**
+ * Regla 1b: el cuidador al que le pidieron el paseo responde.
+ *
+ * Sólo él, y sólo mientras la propuesta siga en pie. Que no pueda responder una
+ * ajena es lo que impide que un cuidador se cuele en el paseo que otro tenía
+ * pedido, y el 403 lo dice así en vez de con un 404: él sabe que esa solicitud
+ * existe, porque le llegó el aviso o le pasaron el enlace.
+ */
+export function exigirPuedeResponderPropuesta(
+  solicitud: SolicitudParaReglas,
+  usuarioId: string,
+): void {
+  if (papelEn(solicitud, usuarioId) !== Rol.cuidador) {
+    throw errorProhibido('Sólo el cuidador al que le pidieron el paseo puede responder');
+  }
+
+  if (solicitud.estado === EstadoServicio.cancelada) {
+    throw errorConflicto('Este pedido ya se canceló');
+  }
+
+  if (solicitud.estado === EstadoServicio.vencida) {
+    throw errorConflicto('Este pedido venció sin respuesta');
+  }
+
+  if (solicitud.estado !== EstadoServicio.propuesta) {
+    throw errorConflicto('Ya respondiste a este pedido', 'yaRespondida');
   }
 }
 

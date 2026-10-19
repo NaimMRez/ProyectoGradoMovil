@@ -227,9 +227,43 @@ export const crearSolicitudSchema = z.object({
   lng: z.number().min(-180).max(180),
 
   notas: z.string().trim().max(600).default(''),
+
+  /**
+   * A quién se le pide el paseo, si se le pide a alguien concreto.
+   *
+   * **Es lo que elige la puerta de entrada.** Con cuidador, la solicitud nace
+   * `propuesta` y sólo la ve él; sin cuidador, nace `publicada` y la ven todos
+   * los que la tengan cerca. Un campo opcional y no dos endpoints, porque todo
+   * lo demás del formulario es idéntico: las mismas mascotas, la misma
+   * dirección, el mismo precio calculado igual.
+   *
+   * Que el hueco siga libre no se comprueba aquí —eso necesita la base— sino
+   * en el servicio, justo antes de crear.
+   */
+  cuidadorId: z.uuid().optional(),
 });
 
 export type CrearSolicitud = z.infer<typeof crearSolicitudSchema>;
+
+/**
+ * La respuesta del cuidador a un pedido directo.
+ *
+ * Una sola ruta para el sí y para el no, y no dos: el estado del que sale es el
+ * mismo, la comprobación de permiso es la misma, y lo único que cambia es a
+ * dónde va. Con dos endpoints habría dos sitios donde recordar que una
+ * propuesta sólo la responde su cuidador.
+ *
+ * El motivo es opcional y sólo tiene sentido en el no. Existe porque el dueño
+ * se queda sin paseo y sin saber por qué: "estoy fuera de la ciudad" le dice si
+ * vuelve a intentarlo con otro horario o si busca a otro. Es el mismo criterio
+ * que el comentario de la devolución.
+ */
+export const respuestaPropuestaSchema = z.object({
+  acepta: z.boolean(),
+  motivo: z.string().trim().max(200).optional(),
+});
+
+export type RespuestaPropuesta = z.infer<typeof respuestaPropuestaSchema>;
 
 export const idSolicitudSchema = z.object({ id: z.uuid() });
 

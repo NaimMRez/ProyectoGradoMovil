@@ -228,6 +228,38 @@ export async function huecosDeCuidador(
 }
 
 /**
+ * ¿Cabe este paseo en algún hueco libre de este cuidador?
+ *
+ * **Se calcula con la misma función que alimenta el buscador**, y eso es lo
+ * importante: lo que el servidor acepta es exactamente lo que el buscador
+ * ofreció, ni más ni menos. Con dos cálculos distintos aparecerían las dos
+ * averías simétricas — pedir un hueco que se mostraba y que el servidor
+ * rechaza, o colar uno que nunca se mostró.
+ *
+ * No sobra aunque la app sólo ofrezca huecos válidos. El servidor no puede
+ * fiarse de que quien llama sea la app, y aun siéndolo hay una carrera real:
+ * dos dueños abren la pantalla de Rubén a la vez, los dos ven las 10:00 libres
+ * y los dos piden. El segundo tiene que rebotar aquí.
+ */
+export async function huecoDisponible(
+  cuidadorId: string,
+  fechaHora: Date,
+  duracionMin: number,
+  ahora = new Date(),
+): Promise<boolean> {
+  const dias = await huecosDeCuidador(cuidadorId, duracionMin, ahora);
+  const dia = dias.find((d) => d.inicio.getTime() === inicioDelDia(fechaHora).getTime());
+  if (!dia) return false;
+
+  const desde = minutosDelDia(fechaHora);
+  const hasta = desde + duracionMin;
+
+  // Contenido por completo, no solapado: un paseo que empieza dentro del hueco
+  // pero acaba fuera no cabe.
+  return dia.huecos.some((h) => h.desdeMin <= desde && h.hastaMin >= hasta);
+}
+
+/**
  * Los paseos que comprometen a estos cuidadores dentro del horizonte.
  *
  * Se pide el rango entero de una vez y se reparte en memoria: con una consulta

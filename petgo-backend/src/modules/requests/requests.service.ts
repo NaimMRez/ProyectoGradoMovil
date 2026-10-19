@@ -12,9 +12,9 @@ import {
   errorRegla,
 } from '../../lib/errores.js';
 import { codigoSolicitud, concuerda, primerNombre, unirNombres } from '../../lib/texto.js';
-import { coincideCodigo } from '../../lib/codigos.js';
-import { hora } from '../../lib/fechas.js';
 import { calcularPago } from '../../domain/tarifa.js';
+import { huecoDisponible } from '../carers/carers.service.js';
+import { coincideCodigo, codigoEntrega } from '../../lib/codigos.js';
 import {
   INTENTOS_ENTREGA_MAX,
   exigirPuedeDevolver,
@@ -22,6 +22,7 @@ import {
   exigirPuedeConfirmar,
   exigirPuedeConfirmarEntrega,
   exigirPuedeEntregar,
+  exigirPuedeResponderPropuesta,
   papelEn,
   resolverAccionCuidador,
 } from '../../domain/status.js';
@@ -35,7 +36,12 @@ import {
   hidratarEnOrden,
 } from './requests.repository.js';
 import { serializarSolicitud, type SolicitudSerializada } from './requests.serializer.js';
-import type { CrearSolicitud, FiltrosCercanas } from './requests.schemas.js';
+import { fechaHora as fechaHoraEtiqueta, hora } from '../../lib/fechas.js';
+import type {
+  CrearSolicitud,
+  FiltrosCercanas,
+  RespuestaPropuesta,
+} from './requests.schemas.js';
 
 /**
  * Lógica de solicitudes.
@@ -172,6 +178,45 @@ export async function crear(
   // app ni se acepta si lo mandara.
   const pagoBs = calcularPago(datos.duracionMin, propias);
 
+  /**
+   * ¿Esto es un pedido directo o una publicación al mercado?
+   *
+   * Lo decide un campo del formulario y no dos endpoints, porque todo lo demás
+   * es idéntico: las mismas mascotas, la misma dirección, el mismo precio.
+   */
+  const dirigida = datos.cuidadorId !== undefined;
+
+  if (datos.cuidadorId) {
+    if (datos.cuidadorId === duenoId) {
+      throw errorRegla('No puedes pedirte un paseo a ti mismo');
+    }
+
+    const cuidador = await prisma.usuario.findUnique({
+      where: { id: datos.cuidadorId },
+      select: { rol: true },
+    });
+
+    if (!cuidador || cuidador.rol !== Rol.cuidador) {
+      throw errorNoEncontrado('No encontramos a este cuidador');
+    }
+
+    // El hueco se vuelve a comprobar aquí aunque la app sólo ofrezca huecos
+    // válidos. Hay una carrera de verdad: dos dueños abren la pantalla del
+    // mismo cuidador, los dos ven las 10:00 libres y los dos piden. El segundo
+    // tiene que rebotar, y rebotar **aquí**, que es donde se escribe.
+    if (!(await huecoDisponible(datos.cuidadorId, datos.fechaHora, datos.duracionMin))) {
+      // El mismo mensaje para "se acaba de ocupar" y para "nunca lo tuvo
+      // declarado", porque para el dueño la salida es idéntica: mirar los
+      // huecos de ese cuidador y elegir otro. Distinguirlos obligaría a
+      // calcular dos veces lo mismo para redactar dos frases que llevan al
+      // mismo sitio — y "ya no está libre" sería mentira en el segundo caso.
+      throw errorConflicto(
+        'Ese cuidador no tiene libre ese horario. Mira sus huecos y elige otro.',
+        'huecoOcupado',
+      );
+    }
+  }
+
   const creada = await prisma.$transaction(async (tx) => {
     const solicitud = await tx.solicitud.create({
       data: {
@@ -194,17 +239,151 @@ export async function crear(
         mascotas: {
           create: datos.mascotaIds.map((mascotaId) => ({ mascotaId })),
         },
-        eventos: { create: { estado: EstadoServicio.publicada } },
+        // Con cuidador nace `propuesta` y sólo la ve él; sin cuidador nace
+        // `publicada` y la ven todos los que la tengan cerca.
+        cuidadorId: datos.cuidadorId ?? null,
+        estado: dirigida ? EstadoServicio.propuesta : EstadoServicio.publicada,
+        eventos: {
+          create: {
+            estado: dirigida ? EstadoServicio.propuesta : EstadoServicio.publicada,
+          },
+        },
       },
       include: INCLUIR_SOLICITUD,
+    });
+
+    // El pedido directo se le avisa al cuidador: nadie está mirando su
+    // pantalla, y hasta que responda ese hueco le queda bloqueado para los
+    // demás. **Sin código de entrega todavía** — ése nace al aceptar, porque
+    // antes no hay nada que entregar.
+    if (dirigida && datos.cuidadorId) {
+      const nombres = unirNombres(solicitud.mascotas.map((p) => p.mascota.nombre));
+      await tx.notificacion.create({
+        data: {
+          usuarioId: datos.cuidadorId,
+          tipo: TipoNotificacion.propuesta,
+          titulo: `Te pidieron el paseo de ${nombres}`,
+          cuerpo:
+            `Solicitud ${codigoSolicitud(solicitud.codigo)} · ` +
+            `${fechaHoraEtiqueta(solicitud.fechaHora)} en ${solicitud.direccion}. ` +
+            'Acepta o avisa que no puedes.',
+          solicitudId: solicitud.id,
+        },
+      });
+    }
+
+    return solicitud;
+  });
+
+  if (dirigida && datos.cuidadorId) {
+    emitirA([datos.cuidadorId], { tipo: 'notificacion' });
+    emitirA([datos.cuidadorId, duenoId], { tipo: 'solicitud', solicitudId: creada.id });
+  }
+
+  return {
+    datos: serializarSolicitud(creada, { papel: Rol.dueno }),
+    toast: dirigida
+      ? `Pedido enviado · ${primerNombre(creada.cuidador?.nombre ?? '')} tiene que confirmarlo`
+      : 'Solicitud publicada · los cuidadores cercanos ya la ven',
+  };
+}
+
+/**
+ * `POST /api/requests/:id/proposal` — el cuidador responde a un pedido directo.
+ *
+ * Una ruta para el sí y para el no. El estado del que sale es el mismo, el
+ * permiso es el mismo, y lo único que cambia es a dónde va: aceptar lleva a
+ * `aceptada` —y ahí nace el código de entrega, igual que cuando el dueño elige
+ * a un interesado— y rechazar lleva a `cancelada`.
+ *
+ * **Rechazar no republica la solicitud.** El dueño eligió a este cuidador a
+ * propósito; repartir su paseo entre desconocidos no es lo que pidió. La
+ * solicitud se queda cancelada **conservando el `cuidadorId`**, y eso es lo que
+ * permite que su detalle ofrezca los otros huecos de ese mismo cuidador en vez
+ * de dejar al dueño en un callejón.
+ */
+export async function responderPropuesta(
+  id: string,
+  usuarioId: string,
+  respuesta: RespuestaPropuesta,
+): Promise<Resultado<SolicitudSerializada>> {
+  const previa = await buscarParaReglas(id);
+  if (!previa) throw errorNoEncontrado('No encontramos esta solicitud');
+
+  exigirPuedeResponderPropuesta(previa, usuarioId);
+
+  const acepta = respuesta.acepta;
+
+  const actualizada = await prisma.$transaction(async (tx) => {
+    const solicitud = await tx.solicitud.update({
+      where: { id },
+      data: acepta
+        ? {
+            estado: EstadoServicio.aceptada,
+            // El código nace aquí, igual que al aceptar a un interesado: desde
+            // este momento hay dos partes y un perro que entregar.
+            codigoEntrega: codigoEntrega(),
+            intentosEntrega: 0,
+            eventos: { create: { estado: EstadoServicio.aceptada } },
+          }
+        : {
+            estado: EstadoServicio.cancelada,
+            eventos: { create: { estado: EstadoServicio.cancelada } },
+          },
+      include: INCLUIR_SOLICITUD,
+    });
+
+    const nombres = unirNombres(solicitud.mascotas.map((p) => p.mascota.nombre));
+    const quien = primerNombre(solicitud.cuidador?.nombre ?? '');
+
+    await tx.notificacion.create({
+      data: acepta
+        ? {
+            usuarioId: solicitud.duenoId,
+            tipo: TipoNotificacion.aceptado,
+            titulo: `${quien} aceptó el paseo de ${nombres}`,
+            cuerpo:
+              `Solicitud ${codigoSolicitud(solicitud.codigo)} · ` +
+              `${fechaHoraEtiqueta(solicitud.fechaHora)}. ` +
+              'Tienes un código de 4 dígitos para dárselo cuando venga por tu mascota.',
+            solicitudId: id,
+          }
+        : {
+            usuarioId: solicitud.duenoId,
+            tipo: TipoNotificacion.rechazada,
+            titulo: `${quien} no puede con el paseo de ${nombres}`,
+            // El motivo va dentro del cuerpo y no en un campo propio: la
+            // bandeja pinta título y cuerpo, y un campo más obligaría a tocar
+            // el serializador, la app y el simulado para un texto libre.
+            // Comillas angulares y no las dobles de toda la vida: el motivo lo
+            // escribe el cuidador y puede traer las suyas, y ahí salían
+            // dobladas — `""Estoy fuera"` —. Son además las que corresponden
+            // en español.
+            cuerpo: respuesta.motivo
+              ? `«${respuesta.motivo}» · Mira sus otros horarios o busca otro cuidador.`
+              : 'Mira sus otros horarios o busca otro cuidador.',
+            solicitudId: id,
+          },
+    });
+
+    // El aviso del pedido ya cumplió: el cuidador acaba de responderlo.
+    await tx.notificacion.deleteMany({
+      where: { solicitudId: id, tipo: TipoNotificacion.propuesta },
     });
 
     return solicitud;
   });
 
+  emitirA([actualizada.duenoId], { tipo: 'notificacion' });
+  emitirA([actualizada.duenoId, usuarioId], { tipo: 'solicitud', solicitudId: id });
+
+  const nombres = unirNombres(actualizada.mascotas.map((p) => p.mascota.nombre));
+
   return {
-    datos: serializarSolicitud(creada, { papel: Rol.dueno }),
-    toast: 'Solicitud publicada · los cuidadores cercanos ya la ven',
+    datos: serializarSolicitud(actualizada, { papel: Rol.cuidador }),
+    toast: acepta
+      ? `Aceptaste el paseo de ${nombres} · te van a pedir un código al llegar`
+      : `Avisaste que no puedes con el paseo de ${nombres}`,
   };
 }
 

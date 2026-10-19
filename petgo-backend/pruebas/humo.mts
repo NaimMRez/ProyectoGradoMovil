@@ -149,7 +149,9 @@ const basura: {
   fotos: string[];
   /** El contador de Diego antes de que esta corrida lo tocara. */
   paseosDeDiego: number | null;
-} = { solicitudes: [], correos: [], fotos: [], paseosDeDiego: null };
+  /** Si esta corrida le escribió un horario a Diego, para borrarlo al salir. */
+  horarioDeDiego: boolean;
+} = { solicitudes: [], correos: [], fotos: [], paseosDeDiego: null, horarioDeDiego: false };
 
 type Respuesta<T> = { estado: number; cuerpo: T };
 
@@ -193,7 +195,9 @@ type Solicitud = {
   duracionEtiqueta: string;
   distanciaEtiqueta?: string;
   interesadosEtiqueta: string;
-  hitos: { clave: string; fase: string; detalle: string }[];
+  hitos: { clave: string; etiqueta: string; fase: string; detalle: string }[];
+  /** Quién lo toma, cuando ya hay alguien. */
+  cuidador: { id: string; primerNombre: string } | null;
   /** El traspaso del perro. `null` cuando no hay ninguno pendiente. */
   entrega: {
     codigo: string | null;
@@ -872,6 +876,205 @@ async function correr() {
     paso(`el backend decide el botón: "${conAccion.accionEtiqueta}"`);
   }
 
+  // ── 11 · La reserva dirigida ────────────────────────────────────────────
+  //
+  // La segunda puerta de entrada: el dueño le pide el paseo a un cuidador
+  // concreto, dentro de su horario, y el cuidador responde. No repite el flujo
+  // de arriba —de `aceptada` en adelante es el mismo y ya está cubierto— sino
+  // justo lo que esta puerta añade.
+  const semana = await pedir<{ datos: { totalEtiqueta: string } }>('PATCH', '/schedule', {
+    token: diego,
+    // 2 = martes. Un solo día, para que el buscador tenga una respuesta que se
+    // pueda comprobar sin depender de qué día se corra la prueba.
+    cuerpo: { dias: [{ diaSemana: 2, tramos: [{ desdeMin: 540, hastaMin: 1080 }] }] },
+  });
+  assert.equal(semana.estado, 200, JSON.stringify(semana.cuerpo));
+  basura.horarioDeDiego = true;
+  paso(`Diego declara su horario: ${semana.cuerpo.datos.totalEtiqueta}`);
+
+  const comoDueno = await pedir<Error_>('GET', '/schedule', { token: camila });
+  assert.equal(comoDueno.estado, 403, 'un dueño no tiene horario');
+  paso('un dueño no tiene horario de disponibilidad');
+
+  const malTramo = await pedir<Error_>('PATCH', '/schedule', {
+    token: diego,
+    cuerpo: { dias: [{ diaSemana: 2, tramos: [{ desdeMin: 600, hastaMin: 615 }] }] },
+  });
+  assert.equal(malTramo.estado, 422, JSON.stringify(malTramo.cuerpo));
+  assert.match(malTramo.cuerpo.mensaje, /30 minutos/);
+  paso(`un tramo más corto que el paseo más corto se rechaza: "${malTramo.cuerpo.mensaje}"`);
+
+  // El martes del horizonte, en calendario boliviano. La fecha se arma a mano y
+  // no con `toISOString()`: aquél da el día en UTC, que de noche es el
+  // siguiente, y el buscador recibiría otro día del que se quiso pedir.
+  const hoyLocal = new Date();
+  const martes = new Date(hoyLocal.getFullYear(), hoyLocal.getMonth(), hoyLocal.getDate());
+  while (martes.getDay() !== 2) martes.setDate(martes.getDate() + 1);
+  const fechaMartes =
+    `${martes.getFullYear()}-${String(martes.getMonth() + 1).padStart(2, '0')}` +
+    `-${String(martes.getDate()).padStart(2, '0')}`;
+
+  type Hueco = { desde: string; rangoEtiqueta: string; largoEtiqueta: string };
+  const encontrados = await pedir<{
+    cuidadores: { id: string; primerNombre: string; huecos: Hueco[] }[];
+    busquedaEtiqueta: string;
+  }>('GET', `/carers/search?fecha=${fechaMartes}&franja=mañana&duracionMin=60`, {
+    token: camila,
+  });
+  assert.equal(encontrados.estado, 200, JSON.stringify(encontrados.cuerpo));
+
+  const conHueco = encontrados.cuerpo.cuidadores.find(
+    (c) => c.id === loginDiego.cuerpo.usuario.id,
+  );
+  assert.ok(conHueco, 'Diego no salió en el buscador con el horario que acaba de poner');
+  assert.ok(conHueco.huecos.length > 0, 'salió sin huecos');
+  paso(
+    `Camila busca "${encontrados.cuerpo.busquedaEtiqueta}" y encuentra a ` +
+      `${conHueco.primerNombre}: ${conHueco.huecos[0]!.rangoEtiqueta}`,
+  );
+
+  // Ningún cuidador tiene el día entero libre a las 3 h si su horario es de
+  // 09:00 a 18:00 y la franja de mañana corta a las 12:00.
+  const nadie = await pedir<{ cuidadores: unknown[] }>(
+    'GET',
+    `/carers/search?fecha=${fechaMartes}&franja=noche&duracionMin=60`,
+    { token: camila },
+  );
+  assert.deepEqual(nadie.cuerpo.cuidadores, [], 'Diego no trabaja de noche');
+  paso('fuera de su horario no aparece');
+
+  const pedirPaseo = (desde: string) =>
+    pedir<{ datos: Solicitud; toast: string }>('POST', '/requests', {
+      token: camila,
+      cuerpo: {
+        ...borrador(desde),
+        cuidadorId: loginDiego.cuerpo.usuario.id,
+      },
+    });
+
+  const propuesta = await pedirPaseo(conHueco.huecos[0]!.desde);
+  assert.equal(propuesta.estado, 201, JSON.stringify(propuesta.cuerpo));
+  basura.solicitudes.push(propuesta.cuerpo.datos.id);
+  assert.equal(propuesta.cuerpo.datos.estado, 'propuesta');
+  assert.equal(propuesta.cuerpo.datos.estadoEtiqueta, 'Esperando respuesta');
+  // El código no existe todavía: antes de que acepte no hay nada que entregar.
+  assert.equal(propuesta.cuerpo.datos.entrega, null, 'una propuesta no lleva código');
+  paso(`Camila le pide ese hueco: "${propuesta.cuerpo.toast}"`);
+
+  // El timeline no puede decir "Solicitud publicada": esta solicitud no se
+  // publicó nunca y no la vio ningún otro cuidador.
+  assert.equal(propuesta.cuerpo.datos.hitos[0]!.etiqueta, 'Paseo pedido al cuidador');
+  paso('el timeline empieza por la puerta que usó, no por "Solicitud publicada"');
+
+  const choque = await pedirPaseo(conHueco.huecos[0]!.desde);
+  assert.equal(choque.estado, 409, JSON.stringify(choque.cuerpo));
+  assert.equal((choque.cuerpo as unknown as Error_).clave, 'huecoOcupado');
+  paso('el mismo hueco no se puede pedir dos veces: la propuesta ya lo bloquea');
+
+  const sinResponder = await pedir<Error_>('POST', `/requests/${propuesta.cuerpo.datos.id}/advance`, {
+    token: diego,
+  });
+  assert.equal(sinResponder.estado, 409);
+  assert.equal(sinResponder.cuerpo.clave, 'faltaResponder');
+  paso(`desde una propuesta no se avanza, se responde: "${sinResponder.cuerpo.mensaje}"`);
+
+  const ajenaPropuesta = await pedir<Error_>(
+    'POST',
+    `/requests/${propuesta.cuerpo.datos.id}/proposal`,
+    {
+      token: (
+        await pedir<Sesion>('POST', '/auth/login', {
+          cuerpo: { correo: 'ana.p@gmail.com', clave: 'petgo1234' },
+        })
+      ).cuerpo.token,
+      cuerpo: { acepta: true },
+    },
+  );
+  assert.equal(ajenaPropuesta.estado, 403, 'otro cuidador no responde un pedido ajeno');
+  paso('un pedido sólo lo responde el cuidador al que se le hizo');
+
+  const aceptada = await pedir<{ datos: Solicitud; toast: string }>(
+    'POST',
+    `/requests/${propuesta.cuerpo.datos.id}/proposal`,
+    { token: diego, cuerpo: { acepta: true } },
+  );
+  assert.equal(aceptada.estado, 200, JSON.stringify(aceptada.cuerpo));
+  assert.equal(aceptada.cuerpo.datos.estado, 'aceptada');
+  // Al aceptar nace el código, y sigue sin viajar al cuidador.
+  assert.equal(aceptada.cuerpo.datos.entrega?.codigo, null, 'el código viajó al cuidador');
+  paso(`Diego acepta: "${aceptada.cuerpo.toast}"`);
+
+  const paraLaDuena = await pedir<Solicitud>('GET', `/requests/${propuesta.cuerpo.datos.id}`, {
+    token: camila,
+  });
+  assert.match(paraLaDuena.cuerpo.entrega?.codigo ?? '', /^\d{4}$/);
+  paso('y el código le llega a la dueña, igual que en el mercado abierto');
+
+  const dosVecesPropuesta = await pedir<Error_>(
+    'POST',
+    `/requests/${propuesta.cuerpo.datos.id}/proposal`,
+    { token: diego, cuerpo: { acepta: false } },
+  );
+  assert.equal(dosVecesPropuesta.estado, 409);
+  assert.equal(dosVecesPropuesta.cuerpo.clave, 'yaRespondida');
+  paso('responder dos veces devuelve "Ya respondiste a este pedido"');
+
+  // ── 11b · Y el no, que es el caso que el tutor preguntó ─────────────────
+  const tarde = await pedir<{ cuidadores: { id: string; huecos: Hueco[] }[] }>(
+    'GET',
+    `/carers/search?fecha=${fechaMartes}&franja=tarde&duracionMin=60`,
+    { token: camila },
+  );
+  const huecoTarde = tarde.cuerpo.cuidadores.find(
+    (c) => c.id === loginDiego.cuerpo.usuario.id,
+  )?.huecos[0];
+  assert.ok(huecoTarde, 'a Diego le tendría que quedar la tarde libre');
+
+  const segunda = await pedirPaseo(huecoTarde.desde);
+  assert.equal(segunda.estado, 201, JSON.stringify(segunda.cuerpo));
+  basura.solicitudes.push(segunda.cuerpo.datos.id);
+
+  const rechazada = await pedir<{ datos: Solicitud; toast: string }>(
+    'POST',
+    `/requests/${segunda.cuerpo.datos.id}/proposal`,
+    { token: diego, cuerpo: { acepta: false, motivo: 'Estoy fuera de la ciudad' } },
+  );
+  assert.equal(rechazada.estado, 200, JSON.stringify(rechazada.cuerpo));
+  assert.equal(rechazada.cuerpo.datos.estado, 'cancelada');
+  // Conserva el cuidador: es lo que permite que el detalle ofrezca sus otros
+  // huecos en vez de dejar al dueño sin salida.
+  assert.ok(rechazada.cuerpo.datos.cuidador, 'perdió al cuidador que dijo que no');
+  paso(`Diego rechaza con motivo: "${rechazada.cuerpo.toast}"`);
+
+  // **Y no se republica.** El dueño eligió a ese cuidador a propósito.
+  const feedDeAna = await pedir<Solicitud[]>(
+    'GET',
+    '/requests/cercanas?lat=-17.3845&lng=-66.1705&distancia=5%20km',
+    {
+      token: (
+        await pedir<Sesion>('POST', '/auth/login', {
+          cuerpo: { correo: 'ana.p@gmail.com', clave: 'petgo1234' },
+        })
+      ).cuerpo.token,
+    },
+  );
+  assert.ok(
+    !feedDeAna.cuerpo.some((s) => s.id === segunda.cuerpo.datos.id),
+    'el paseo rechazado se republicó para otros cuidadores',
+  );
+  paso('un pedido rechazado no se reparte entre desconocidos');
+
+  const avisoRechazo = await pedir<{ tipo: string; cuerpo: string; solicitudId: string | null }[]>(
+    'GET',
+    '/notifications',
+    { token: camila },
+  );
+  const elAviso = avisoRechazo.cuerpo.find(
+    (n) => n.tipo === 'rechazada' && n.solicitudId === segunda.cuerpo.datos.id,
+  );
+  assert.ok(elAviso, 'a la dueña no le llegó el aviso del rechazo');
+  assert.match(elAviso.cuerpo, /Estoy fuera de la ciudad/, 'el aviso perdió el motivo');
+  paso('y el motivo le llega a la dueña, para que sepa si reintentar');
 }
 
 /**
@@ -918,6 +1121,19 @@ async function limpiar() {
         where: { correo: 'diego.r@gmail.com' },
         data: { paseosCompletados: basura.paseosDeDiego },
       });
+    }
+
+    // El horario que le escribió a Diego. No se restaura al valor anterior
+    // porque no había ninguno: el seed no siembra horarios, así que borrar es
+    // dejarlo como estaba.
+    if (basura.horarioDeDiego) {
+      const diego = await prisma.usuario.findUnique({
+        where: { correo: 'diego.r@gmail.com' },
+        select: { id: true },
+      });
+      if (diego) {
+        await prisma.horarioCuidador.deleteMany({ where: { cuidadorId: diego.id } });
+      }
     }
 
     // Y las fotos que subió, que si no se quedan en disco para siempre.
