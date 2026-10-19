@@ -212,6 +212,7 @@ export async function crear(
 
 const ETIQUETA_MINUSCULA: Record<EstadoServicio, string> = {
   publicada: 'publicada',
+  propuesta: 'esperando respuesta',
   aceptada: 'aceptada',
   enCamino: 'en camino',
   proceso: 'en proceso',

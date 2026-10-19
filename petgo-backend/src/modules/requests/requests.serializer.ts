@@ -39,6 +39,11 @@ import {
 
 export const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
   publicada: 'Publicada',
+  // Neutral a propósito: la misma etiqueta la leen los dos lados. El dueño
+  // espera la respuesta del cuidador y el cuidador sabe que le esperan, así
+  // que "Esperando respuesta" es cierto para ambos. "Propuesta" sería jerga
+  // del modelo, no algo que nadie diga.
+  propuesta: 'Esperando respuesta',
   aceptada: 'Aceptada',
   enCamino: 'En camino',
   proceso: 'En proceso',
@@ -49,16 +54,44 @@ export const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
 
 // ── Timeline ────────────────────────────────────────────────────────────────
 
-/** Los cinco pasos del seguimiento, con el icono que usa la app. */
-const PASOS = [
-  { clave: EstadoServicio.publicada, etiqueta: 'Solicitud publicada', icono: 'campaign' },
+/**
+ * Los cinco pasos del seguimiento, con el icono que usa la app.
+ *
+ * **El primero depende de por qué puerta entró el servicio.** Son dos: el
+ * dueño publica y los cuidadores se ofrecen, o el dueño le pide el paseo a uno
+ * concreto y éste responde. Los cuatro pasos siguientes son los mismos, porque
+ * las dos puertas desembocan en `aceptada` y de ahí el flujo es uno solo.
+ *
+ * Un timeline que empezara siempre en "Solicitud publicada" mentiría en la
+ * mitad dirigida: esa solicitud no se publicó nunca, no la vio ningún otro
+ * cuidador, y el dueño que la pidió sabe perfectamente que no hizo eso.
+ */
+const PASOS_SIGUIENTES = [
   { clave: EstadoServicio.aceptada, etiqueta: 'Solicitud aceptada', icono: 'how_to_reg' },
   { clave: EstadoServicio.enCamino, etiqueta: 'Cuidador en camino', icono: 'near_me' },
   { clave: EstadoServicio.proceso, etiqueta: 'Servicio en proceso', icono: 'directions_walk' },
   { clave: EstadoServicio.finalizada, etiqueta: 'Servicio finalizado', icono: 'flag' },
 ] as const;
 
-const ORDEN = PASOS.map((p) => p.clave) as readonly EstadoServicio[];
+const PRIMER_PASO = {
+  mercado: {
+    clave: EstadoServicio.publicada,
+    etiqueta: 'Solicitud publicada',
+    icono: 'campaign',
+  },
+  dirigida: {
+    clave: EstadoServicio.propuesta,
+    etiqueta: 'Paseo pedido al cuidador',
+    icono: 'send',
+  },
+} as const;
+
+function pasosDe(dirigida: boolean) {
+  return [
+    dirigida ? PRIMER_PASO.dirigida : PRIMER_PASO.mercado,
+    ...PASOS_SIGUIENTES,
+  ] as const;
+}
 
 export type Hito = {
   clave: string;
@@ -84,10 +117,19 @@ function construirHitos(
     if (!horas.has(evento.estado)) horas.set(evento.estado, evento.creadoEn);
   }
 
-  const cancelada = estado === EstadoServicio.cancelada;
-  const indiceActual = cancelada ? -1 : ORDEN.indexOf(estado);
+  // Por qué puerta entró, deducido del historial y no de una columna nueva: el
+  // evento `propuesta` sigue ahí después de aceptarse, así que el timeline de
+  // un servicio dirigido se sigue leyendo como dirigido hasta el final. El
+  // estado actual no serviría — a los cinco minutos ya es `aceptada`, igual
+  // que uno del mercado abierto.
+  const dirigida = eventos.some((e) => e.estado === EstadoServicio.propuesta);
+  const pasos = pasosDe(dirigida);
+  const orden = pasos.map((p) => p.clave) as readonly EstadoServicio[];
 
-  return PASOS.map((paso, i) => {
+  const cancelada = estado === EstadoServicio.cancelada;
+  const indiceActual = cancelada ? -1 : orden.indexOf(estado);
+
+  return pasos.map((paso, i) => {
     const cuando = horas.get(paso.clave);
 
     let fase: Hito['fase'];

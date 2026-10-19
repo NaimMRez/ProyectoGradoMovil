@@ -17,9 +17,18 @@ const MS_POR_MINUTO = 60_000;
 /**
  * Traduce un instante a su "reloj de pared" boliviano.
  *
- * El `Date` que devuelve tiene los campos locales (`getHours`, `getDate`…)
- * puestos a la hora de Bolivia. **No es el mismo instante**: sirve para leer
- * partes, no para volver a guardarlo.
+ * **Se lee con los getters UTC**, no con los locales: `getUTCHours()`,
+ * `getUTCDay()`, `getUTCDate()`. El desplazamiento se mete en el propio
+ * timestamp, así que es el reloj UTC del `Date` devuelto el que marca la hora
+ * de Cochabamba. Con `getHours()` saldría la hora de Bolivia corrida otra vez
+ * por la zona de la máquina — correcto sólo si el servidor estuviera en UTC, y
+ * silenciosamente mal en cualquier otro sitio, incluido el portátil donde se
+ * desarrolla.
+ *
+ * Todos los que la usan aquí leen en UTC. Si añades uno, hazlo igual.
+ *
+ * **No es el mismo instante**: sirve para leer partes, no para volver a
+ * guardarlo.
  */
 export function enBolivia(fecha: Date): Date {
   return new Date(fecha.getTime() + DESPLAZAMIENTO_MIN * MS_POR_MINUTO);

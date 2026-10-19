@@ -50,6 +50,26 @@ import { codigoEntrega, coincideCodigo } from '../src/lib/codigos.js';
 import { metrosEntre } from '../src/lib/geo.js';
 import { resolverAutorizado } from '../src/modules/requests/requests.serializer.js';
 import { calcularPago as tarifar } from '../src/domain/tarifa.js';
+import {
+  conMargen,
+  diaSemanaDe,
+  esFranja,
+  FRANJAS,
+  huecosQueCaben,
+  instanteDe,
+  MARGEN_ENTRE_PASEOS_MIN,
+  minutosAHora,
+  minutosDelDia,
+  MINUTOS_POR_DIA,
+  normalizarDia,
+  recortar,
+  restar,
+  solapan,
+  tramoDelPaseo,
+  TRAMO_MINIMO_MIN,
+  unir,
+  type Tramo,
+} from '../src/domain/horario.js';
 import { Tamano } from '../src/generated/prisma/enums.js';
 import { depurar, type Punto } from '../src/modules/tracking/tracking.routes.js';
 import {
@@ -1040,6 +1060,219 @@ prueba('la antigüedad de una notificación se lee en palabras', () => {
   assert.equal(haceCuanto(new Date('2026-08-27T13:00:00.000Z'), ahora), 'Hace 3 h');
   assert.equal(haceCuanto(new Date('2026-08-27T15:59:40.000Z'), ahora), 'Ahora');
   assert.match(haceCuanto(new Date('2026-08-25T13:00:00.000Z'), ahora), /· \d{2}:\d{2}$/);
+});
+
+console.log('\nEl horario del cuidador y sus huecos\n');
+
+/** Atajo para escribir tramos sin ruido: `tr(8, 12)` son las 08:00 a las 12:00. */
+const tr = (desdeH: number, hastaH: number): Tramo => ({
+  desdeMin: desdeH * 60,
+  hastaMin: hastaH * 60,
+});
+
+prueba('el tramo mínimo es el paseo más corto que se puede pedir', () => {
+  // **Esto es el ancla de las dos constantes.** `TRAMO_MINIMO_MIN` vive en
+  // `domain/horario.ts` y `DURACION_MIN` en `modules/requests`, separadas
+  // porque el dominio no puede depender de un módulo sin invertir las capas.
+  // Si alguien mueve una, esta comprobación cae: un tramo más corto que el
+  // paseo más corto es disponibilidad que el buscador nunca podría ofrecer.
+  assert.equal(TRAMO_MINIMO_MIN, DURACION_MIN);
+});
+
+prueba('las franjas parten el día entero, sin huecos ni solapes', () => {
+  const franjas = Object.values(FRANJAS);
+  assert.equal(franjas[0]!.desdeMin, 0, 'la primera franja empieza a medianoche');
+  assert.equal(franjas.at(-1)!.hastaMin, MINUTOS_POR_DIA, 'la última acaba a medianoche');
+
+  // Cada una arranca donde acaba la anterior. Un hueco entre dos dejaría
+  // cuidadores imposibles de encontrar, y un solape los mostraría dos veces.
+  for (let i = 1; i < franjas.length; i += 1) {
+    assert.equal(franjas[i]!.desdeMin, franjas[i - 1]!.hastaMin);
+  }
+
+  assert.ok(esFranja('tarde'));
+  assert.ok(!esFranja('madrugada'));
+});
+
+prueba('un horario normal se ordena y se deja igual', () => {
+  assert.deepEqual(normalizarDia([tr(14, 18), tr(8, 12)]), [tr(8, 12), tr(14, 18)]);
+});
+
+prueba('los tramos que se solapan se funden en uno', () => {
+  // Quien declara esto no se equivoca: dice 08:00–14:00 de dos maneras.
+  assert.deepEqual(normalizarDia([tr(8, 12), tr(11, 14)]), [tr(8, 14)]);
+  assert.deepEqual(normalizarDia([tr(8, 18), tr(10, 12)]), [tr(8, 18)]);
+});
+
+prueba('los tramos que se tocan en el borde también se funden', () => {
+  // Y esto es lo que de verdad importa que se funda: sin fundir, un paseo de
+  // 11:30 a 12:30 no cabría en ninguno de los dos, aunque el cuidador esté
+  // disponible de 08:00 a 15:00 de un tirón.
+  assert.deepEqual(normalizarDia([tr(8, 12), tr(12, 15)]), [tr(8, 15)]);
+  assert.deepEqual(huecosQueCaben(normalizarDia([tr(8, 12), tr(12, 15)]), 60).length, 1);
+});
+
+prueba('un horario vacío es válido: el cuidador no se ofrece a nada', () => {
+  assert.deepEqual(normalizarDia([]), []);
+});
+
+prueba('los tramos imposibles se rechazan con un mensaje en español', () => {
+  lanza(() => normalizarDia([{ desdeMin: 720, hastaMin: 480 }]), 422, 'termina antes de empezar');
+  lanza(() => normalizarDia([{ desdeMin: 600, hastaMin: 600 }]), 422, 'termina antes de empezar');
+  lanza(() => normalizarDia([{ desdeMin: -60, hastaMin: 120 }]), 422, 'salirse del día');
+  lanza(() => normalizarDia([{ desdeMin: 1380, hastaMin: 1500 }]), 422, 'salirse del día');
+  lanza(() => normalizarDia([{ desdeMin: 480, hastaMin: 495 }]), 422, 'al menos 30 minutos');
+  lanza(() => normalizarDia([{ desdeMin: 480.5, hastaMin: 720 }]), 422, 'minutos enteros');
+});
+
+prueba('un tramo de exactamente el mínimo se acepta', () => {
+  // El borde, en la dirección que cuenta: 30 minutos justos sí valen.
+  const justo = { desdeMin: 480, hastaMin: 480 + TRAMO_MINIMO_MIN };
+  assert.deepEqual(normalizarDia([justo]), [justo]);
+});
+
+prueba('el día entero es un tramo válido', () => {
+  assert.deepEqual(normalizarDia([{ desdeMin: 0, hastaMin: MINUTOS_POR_DIA }]), [
+    { desdeMin: 0, hastaMin: MINUTOS_POR_DIA },
+  ]);
+});
+
+prueba('un paseo en medio de la mañana parte el hueco en dos', () => {
+  assert.deepEqual(restar([tr(8, 14)], [tr(10, 11)]), [tr(8, 10), tr(11, 14)]);
+});
+
+prueba('un paseo que no toca el horario no quita nada', () => {
+  assert.deepEqual(restar([tr(8, 12)], [tr(15, 16)]), [tr(8, 12)]);
+  // Y el que acaba justo donde empieza el tramo tampoco: `hastaMin` es
+  // exclusivo, así que tocarse no es solaparse.
+  assert.deepEqual(restar([tr(8, 12)], [tr(6, 8)]), [tr(8, 12)]);
+});
+
+prueba('un paseo que cubre el horario entero lo deja sin huecos', () => {
+  assert.deepEqual(restar([tr(8, 12)], [tr(7, 13)]), []);
+  assert.deepEqual(restar([tr(8, 12)], [tr(8, 12)]), []);
+});
+
+prueba('un paseo recorta por el lado por el que entra', () => {
+  assert.deepEqual(restar([tr(8, 12)], [tr(7, 9)]), [tr(9, 12)]);
+  assert.deepEqual(restar([tr(8, 12)], [tr(11, 13)]), [tr(8, 11)]);
+});
+
+prueba('varios paseos se restan todos, en cualquier orden', () => {
+  const horario = [tr(8, 20)];
+  const ocupados = [tr(15, 16), tr(9, 10), tr(12, 13)];
+  const esperado = [tr(8, 9), tr(10, 12), tr(13, 15), tr(16, 20)];
+
+  assert.deepEqual(restar(horario, ocupados), esperado);
+  // El orden de entrada no puede cambiar el resultado: `restar` normaliza los
+  // dos lados antes de operar.
+  assert.deepEqual(restar(horario, [...ocupados].reverse()), esperado);
+});
+
+prueba('restar sobre varios tramos del día respeta cada uno', () => {
+  assert.deepEqual(restar([tr(8, 12), tr(14, 18)], [tr(10, 15)]), [tr(8, 10), tr(15, 18)]);
+});
+
+prueba('el margen de traslado bloquea a los dos lados del paseo', () => {
+  // Un paseo de 09:00 a 10:00 no deja empezar otro a las 10:00: hay que
+  // devolver un perro, llegar a otra casa y recoger al siguiente.
+  assert.deepEqual(conMargen(tr(9, 10)), {
+    desdeMin: 9 * 60 - MARGEN_ENTRE_PASEOS_MIN,
+    hastaMin: 10 * 60 + MARGEN_ENTRE_PASEOS_MIN,
+  });
+});
+
+prueba('el margen se recorta en los extremos del día', () => {
+  // Sin recortar, un paseo de las 00:00 daría un `desdeMin` negativo y
+  // `restar` compararía números que no están en la misma escala.
+  assert.equal(conMargen({ desdeMin: 0, hastaMin: 60 }).desdeMin, 0);
+  assert.equal(
+    conMargen({ desdeMin: MINUTOS_POR_DIA - 60, hastaMin: MINUTOS_POR_DIA }).hastaMin,
+    MINUTOS_POR_DIA,
+  );
+});
+
+prueba('el margen es lo que convierte un hueco aparente en ninguno', () => {
+  // El caso que justifica el margen entero: el cuidador tiene libre de 08:00 a
+  // 12:00 y un paseo de 09:00 a 10:00. Sin margen quedarían dos huecos de una
+  // y de dos horas; con margen, uno de media y otro de hora y media.
+  const libres = restar([tr(8, 12)], [conMargen(tr(9, 10))]);
+  assert.deepEqual(libres, [{ desdeMin: 480, hastaMin: 510 }, { desdeMin: 630, hastaMin: 720 }]);
+
+  // Y un paseo de hora y media ya no cabe en ninguno de los dos.
+  assert.deepEqual(huecosQueCaben(libres, 90), [{ desdeMin: 630, hastaMin: 720 }]);
+  assert.deepEqual(huecosQueCaben(libres, 120), []);
+});
+
+prueba('sólo se ofrecen los huecos donde el paseo cabe', () => {
+  const libres = [tr(8, 9), tr(10, 13)];
+  assert.deepEqual(huecosQueCaben(libres, 60), libres);
+  assert.deepEqual(huecosQueCaben(libres, 90), [tr(10, 13)]);
+  assert.deepEqual(huecosQueCaben(libres, 180), [tr(10, 13)]);
+  assert.deepEqual(huecosQueCaben(libres, 181), []);
+});
+
+prueba('el hueco se ofrece entero, no partido en porciones', () => {
+  // Al dueño se le enseña "10:00 a 13:00, 3 h libres" y él elige a qué hora
+  // empieza. Partirlo en tres bloques de una hora daría horas de inicio
+  // arbitrarias y esconderia que el hueco es más grande.
+  assert.deepEqual(huecosQueCaben([tr(10, 13)], 60), [tr(10, 13)]);
+});
+
+prueba('solapan y recortar, que es lo que usa el buscador por franja', () => {
+  assert.ok(solapan(tr(8, 12), tr(11, 14)));
+  assert.ok(!solapan(tr(8, 12), tr(12, 14)), 'tocarse no es solaparse');
+
+  assert.deepEqual(recortar(tr(8, 20), FRANJAS.tarde), { desdeMin: 720, hastaMin: 1080 });
+  assert.deepEqual(recortar(tr(8, 11), FRANJAS.tarde), null, 'fuera de la franja, nada');
+});
+
+prueba('la hora se lee en reloj de Cochabamba, no del servidor', () => {
+  // 02:00 UTC son las 22:00 del día anterior en Bolivia. Es el caso que
+  // rompería un cálculo hecho con los getters locales o directamente en UTC, y
+  // el que decide si un paseo nocturno cae en el día correcto del horario.
+  const instante = new Date('2026-10-20T02:00:00.000Z');
+  assert.equal(minutosDelDia(instante), 22 * 60);
+  assert.equal(diaSemanaDe(instante), 1, 'en Bolivia sigue siendo lunes');
+
+  // Y a mediodía no hay ambigüedad posible.
+  const mediodia = new Date('2026-10-20T16:00:00.000Z');
+  assert.equal(minutosDelDia(mediodia), 12 * 60);
+  assert.equal(diaSemanaDe(mediodia), 2, 'martes');
+});
+
+prueba('el tramo que ocupa un paseo sale de su hora y su duración', () => {
+  // Martes 20 de octubre, 10:00 de Cochabamba.
+  const paseo = tramoDelPaseo(new Date('2026-10-20T14:00:00.000Z'), 90);
+  assert.deepEqual(paseo, { diaSemana: 2, desdeMin: 600, hastaMin: 690 });
+});
+
+prueba('un paseo que cruzaría la medianoche se recorta a su día', () => {
+  // Las 23:00 más tres horas. Se queda en 24:00 en vez de desbordar a 1620,
+  // que dejaría a `restar` comparando minutos de dos días distintos.
+  const paseo = tramoDelPaseo(new Date('2026-10-21T03:00:00.000Z'), 180);
+  assert.equal(paseo.desdeMin, 23 * 60);
+  assert.equal(paseo.hastaMin, MINUTOS_POR_DIA);
+});
+
+prueba('instanteDe es la vuelta: del minuto del día al instante real', () => {
+  const medianoche = inicioDelDia(new Date('2026-10-20T14:00:00.000Z'));
+  const alas10 = instanteDe(medianoche, 600);
+  assert.equal(minutosDelDia(alas10), 600);
+  assert.equal(alas10.toISOString(), '2026-10-20T14:00:00.000Z');
+});
+
+prueba('unir deja en paz lo que ya está ordenado y separado', () => {
+  const sueltos = [tr(8, 10), tr(12, 14), tr(16, 18)];
+  assert.deepEqual(unir(sueltos), sueltos);
+  assert.deepEqual(unir([]), []);
+});
+
+prueba('los minutos se leen como hora para los mensajes', () => {
+  assert.equal(minutosAHora(0), '00:00');
+  assert.equal(minutosAHora(480), '08:00');
+  assert.equal(minutosAHora(755), '12:35');
+  assert.equal(minutosAHora(MINUTOS_POR_DIA), '24:00');
 });
 
 console.log(`\n${ok} comprobaciones pasaron.\n`);

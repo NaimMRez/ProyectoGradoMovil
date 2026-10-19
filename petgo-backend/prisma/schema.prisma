@@ -40,6 +40,18 @@ enum Rol {
 /// la decidió el dueño y la otra es que no apareció nadie.
 enum EstadoServicio {
   publicada
+
+  /// El dueño le pidió este paseo a un cuidador concreto y falta su respuesta.
+  ///
+  /// Es la **segunda puerta de entrada** al servicio, en paralelo a
+  /// `publicada`: una nace de la reserva dirigida y la otra del mercado
+  /// abierto, y las dos desembocan en `aceptada`. De ahí en adelante el flujo
+  /// es exactamente el mismo.
+  ///
+  /// Se distingue de `publicada` por el cuidador: una propuesta nace con
+  /// `cuidadorId` puesto y una publicada con él nulo.
+  propuesta
+
   aceptada
   enCamino
   proceso
@@ -106,6 +118,20 @@ enum TipoNotificacion {
   /// Todo lo del traspaso del perro: el código cuando el cuidador va en
   /// camino, y el aviso al dueño si alguien falla el código demasiadas veces.
   entrega
+
+  /// **Al cuidador**: un dueño le pidió un paseo en uno de sus huecos.
+  ///
+  /// Lleva acción, porque no es información: hasta que responda, ese hueco
+  /// queda bloqueado para los demás.
+  propuesta
+
+  /// **Al dueño**: el cuidador al que le pidió el paseo no pudo tomarlo.
+  ///
+  /// La solicitud queda `cancelada` conservando su `cuidadorId`, así que su
+  /// detalle sabe quién dijo que no y puede ofrecer sus otros huecos. Es la
+  /// salida de lo que si no sería un callejón: el dueño eligió a ése a
+  /// propósito, y publicarlo para cualquiera no es lo que pidió.
+  rechazada
 }
 
 model Usuario {
@@ -158,6 +184,7 @@ model Usuario {
   creadoEn DateTime @default(now()) @map("created_at")
 
   mascotas         Mascota[]
+  horarios         HorarioCuidador[]
   solicitudesDueno Solicitud[]     @relation("SolicitudesDelDueno")
   serviciosCuidador Solicitud[]    @relation("ServiciosDelCuidador")
   intereses        Interes[]
@@ -341,6 +368,61 @@ model PosicionServicio {
   /// el mismo milisegundo no existen.
   @@unique([solicitudId, medidoEn])
   @@map("service_positions")
+}
+
+/// Un tramo de la semana en que el cuidador se declara disponible.
+///
+/// **Es una plantilla que se repite cada semana**, no una lista de fechas. El
+/// cuidador dice "los martes de 08:00 a 12:00" una vez y vale para todos los
+/// martes; guardar fechas concretas le obligaría a rellenar su agenda cada
+/// semana, que es trabajo que nadie hace dos veces.
+///
+/// Un día puede llevar varios tramos —mañana y tarde, con el almuerzo en
+/// medio— y de ahí que sean filas y no dos columnas en `users`.
+///
+/// Esto gobierna **sólo la reserva dirigida**. El mapa del cuidador sigue
+/// mostrándole todas las solicitudes publicadas que tenga cerca, caigan o no
+/// dentro de su horario: el horario dice cuándo se le puede pedir un paseo, no
+/// cuándo se le permite trabajar. Un cuidador sin horario configurado
+/// simplemente no aparece en el buscador, y no pierde nada de lo que ya tenía.
+model HorarioCuidador {
+  id         String @id @default(uuid())
+  cuidadorId String @map("carer_id")
+
+  /// 0 = domingo … 6 = sábado.
+  ///
+  /// La convención es la de `Date.getDay()` de JavaScript, y no la de la ISO
+  /// —que empieza en lunes— porque es la que ya usan los dos lados: el
+  /// `DIAS_CORTOS` del backend y el de la app se indexan así. Una tabla que
+  /// empezara en lunes obligaría a convertir en cada frontera, y ésa es
+  /// exactamente la clase de desfase de uno que nadie ve hasta que un domingo
+  /// sale como sábado.
+  diaSemana Int @map("dia_semana")
+
+  /// Minutos desde la medianoche, hora de La Paz. 480 son las 08:00.
+  ///
+  /// Enteros y no `time` porque todo lo que se hace con esto es aritmética:
+  /// restar los paseos ya agendados, aplicar el margen de traslado, medir si
+  /// un hueco da para el paseo que se pide. Y Bolivia es **UTC−4 fijo, sin
+  /// horario de verano**, así que la hora local es una suma y no hace falta
+  /// arrastrar un huso por el cálculo.
+  ///
+  /// `hastaMin` es exclusivo y siempre mayor que `desdeMin`: un tramo que
+  /// cruzara la medianoche se parte en dos al guardarlo, para que ninguna
+  /// consulta tenga que considerar rangos invertidos.
+  desdeMin Int @map("desde_min")
+  hastaMin Int @map("hasta_min")
+
+  creadoEn DateTime @default(now()) @map("created_at")
+
+  cuidador Usuario @relation(fields: [cuidadorId], references: [id], onDelete: Cascade)
+
+  /// Dos tramos del mismo día no pueden empezar a la misma hora. Los solapes
+  /// de verdad los impide el servicio al guardar, que une los tramos que se
+  /// tocan; esto es la red de debajo.
+  @@unique([cuidadorId, diaSemana, desdeMin])
+  @@index([cuidadorId])
+  @@map("carer_schedules")
 }
 
 /// Historial de transiciones, para el timeline de seguimiento.
