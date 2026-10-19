@@ -14,6 +14,7 @@ import {
   type DatosPerfil,
   type DatosDevolucion,
   type Filtros,
+  type Franja,
   type LecturaGps,
   type Rol,
   type Sexo,
@@ -46,6 +47,12 @@ export const claves = {
   mensajes: (solicitudId: string) => ['mensajes', solicitudId] as const,
   recorrido: (solicitudId: string) => ['recorrido', solicitudId] as const,
   tarifa: () => ['tarifa'] as const,
+  horario: (cuidadorId: string) => ['horario', cuidadorId] as const,
+  // La duración entra en la clave: cambiarla cambia qué huecos caben, así que
+  // son respuestas distintas y no la misma cacheada.
+  cuidador: (id: string, duracionMin: number) => ['cuidador', id, duracionMin] as const,
+  busqueda: (dia: string, franja: string, duracionMin: number) =>
+    ['cuidadores', dia, franja, duracionMin] as const,
 };
 
 /**
@@ -64,6 +71,105 @@ function useInvalidarSolicitud() {
       void cliente.invalidateQueries({ queryKey: claves.interesados(solicitudId) });
     }
   };
+}
+
+// ── El horario del cuidador y la reserva dirigida ───────────────────────────
+
+/** Su propia semana declarada. */
+export function useHorario() {
+  const usuario = useUsuario();
+  return useQuery({
+    queryKey: claves.horario(usuario.id),
+    queryFn: () => api.obtenerHorario(usuario.id),
+    enabled: usuario.rol === 'cuidador',
+  });
+}
+
+/**
+ * Guardar la semana entera.
+ *
+ * Invalida además los resultados del buscador: al cambiar su horario, lo que
+ * cualquier dueño esté viendo de él dejó de ser cierto.
+ */
+export function useGuardarHorario() {
+  const usuario = useUsuario();
+  const cliente = useQueryClient();
+  const { mostrar } = useToast();
+
+  return useMutation({
+    mutationFn: (dias: { diaSemana: number; tramos: { desdeMin: number; hastaMin: number }[] }[]) =>
+      api.guardarHorario(usuario.id, dias),
+    onSuccess: ({ semana, toast }) => {
+      cliente.setQueryData(claves.horario(usuario.id), semana);
+      void cliente.invalidateQueries({ queryKey: ['cuidadores'] });
+      void cliente.invalidateQueries({ queryKey: ['cuidador'] });
+      mostrar(toast);
+    },
+    onError: (error) => {
+      mostrar(error instanceof ErrorApi ? error.message : 'No pudimos guardar tu horario', {
+        tono: 'aviso',
+      });
+    },
+  });
+}
+
+/** Quién tiene hueco ese día en esa franja. */
+export function useBuscarCuidadores(
+  fecha: Date,
+  franja: Franja,
+  duracionMin: number,
+  opciones?: { enabled?: boolean },
+) {
+  // La clave va por día local y no por el instante: dos fechas del mismo día a
+  // horas distintas son la misma búsqueda.
+  const dia =
+    `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}` +
+    `-${String(fecha.getDate()).padStart(2, '0')}`;
+
+  return useQuery({
+    queryKey: claves.busqueda(dia, franja, duracionMin),
+    queryFn: () => api.buscarCuidadores(fecha, franja, duracionMin),
+    enabled: opciones?.enabled ?? true,
+  });
+}
+
+/** El perfil de un cuidador con su semana y sus huecos. */
+export function useCuidador(id: string | undefined, duracionMin: number) {
+  return useQuery({
+    queryKey: claves.cuidador(id ?? '', duracionMin),
+    queryFn: () => api.obtenerCuidador(id!, duracionMin),
+    enabled: Boolean(id),
+  });
+}
+
+/**
+ * El cuidador responde a un pedido directo.
+ *
+ * Una mutación para el sí y para el no, igual que la ruta: lo que cambia es el
+ * destino, no el permiso ni el estado de partida.
+ */
+export function useResponderPropuesta(solicitudId: string | undefined) {
+  const invalidar = useInvalidarSolicitud();
+  const cliente = useQueryClient();
+  const { mostrar } = useToast();
+
+  return useMutation({
+    mutationFn: ({ acepta, motivo }: { acepta: boolean; motivo?: string }) =>
+      api.responderPropuesta(solicitudId!, acepta, motivo),
+    onSuccess: ({ toast }) => {
+      invalidar(solicitudId);
+      // Al responder, el hueco se libera o se confirma: lo que el buscador
+      // tenga cacheado de este cuidador ya no vale.
+      void cliente.invalidateQueries({ queryKey: ['cuidadores'] });
+      void cliente.invalidateQueries({ queryKey: ['cuidador'] });
+      mostrar(toast);
+    },
+    onError: (error) => {
+      mostrar(error instanceof ErrorApi ? error.message : 'No pudimos enviar tu respuesta', {
+        tono: 'aviso',
+      });
+    },
+  });
 }
 
 /**

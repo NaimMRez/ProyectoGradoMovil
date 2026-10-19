@@ -9,7 +9,7 @@ import Pantalla, { Divisor } from '../components/Pantalla';
 import { Avatar } from '../components/PhotoPlaceholder';
 import PressableScale from '../components/PressableScale';
 import Texto from '../components/Texto';
-import { useMascotas } from '../api/hooks';
+import { useHorario, useMascotas } from '../api/hooks';
 import { plural } from '../api/mock/formato';
 import { useSesion, useUsuario } from '../estado/sesion';
 import { ambar, borde, superficie, texto, verde } from '../theme/colors';
@@ -109,6 +109,9 @@ export function Perfil() {
   const { salir } = useSesion();
   const insets = useSafeAreaInsets();
   const mascotas = useMascotas();
+  // Se llama siempre y el propio hook se desactiva cuando el rol no es
+  // cuidador: llamarlo dentro de un `if` rompería el orden de los hooks.
+  const { data: horario } = useHorario();
 
   const esDueno = usuario.rol === 'dueno';
 
@@ -213,6 +216,18 @@ export function Perfil() {
             icono="person_add"
             etiqueta="Quién puede recibir a mi mascota"
             onPress={() => router.push('/perfil/autorizado')}
+          />
+        ) : null}
+        {/* Y sólo para el cuidador, por el motivo simétrico: un dueño no tiene
+            horas que ofrecer. La fila marca "pendiente" mientras no haya
+            horario, porque sin él no le llega ningún pedido directo y eso no se
+            adivina desde fuera. */}
+        {usuario.rol === 'cuidador' ? (
+          <FilaAccion
+            icono="schedule"
+            etiqueta="Mi horario de la semana"
+            onPress={() => router.push('/perfil/horario')}
+            pendiente={!horario?.configurado}
           />
         ) : null}
         <FilaAccion

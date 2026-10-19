@@ -519,17 +519,41 @@ export async function crearSolicitud(
     lat: number;
     lng: number;
     notas: string;
+    /**
+     * A quién se le pide, si se le pide a alguien concreto. Es lo que elige la
+     * puerta de entrada: con cuidador nace `propuesta`, sin él `publicada`.
+     */
+    cuidadorId?: string;
   },
 ): Promise<{ solicitud: Solicitud; toast: string }> {
   if (datos.mascotaIds.length === 0) {
     throw new ErrorApi('Selecciona al menos una mascota', 'servidor', 422);
   }
+
+  const dirigida = datos.cuidadorId !== undefined;
+
+  if (datos.cuidadorId) {
+    if (datos.cuidadorId === duenoId) {
+      throw new ErrorApi('No puedes pedirte un paseo a ti mismo', 'servidor', 422);
+    }
+
+    // El mismo rebote que el servidor, y por lo mismo: entre que el dueño vio
+    // el hueco y lo pidió, otro pudo ocuparlo.
+    if (!huecoDisponibleMock(datos.cuidadorId, datos.fechaHora, datos.duracionMin)) {
+      throw new ErrorApi(
+        'Ese cuidador no tiene libre ese horario. Mira sus huecos y elige otro.',
+        'huecoOcupado',
+        409,
+      );
+    }
+  }
+
   contadorCodigo += 1;
   const cruda: SolicitudCruda = {
     id: nuevoId('s'),
     codigo: `#${contadorCodigo}`,
     duenoId,
-    cuidadorId: null,
+    cuidadorId: datos.cuidadorId ?? null,
     mascotaIds: datos.mascotaIds,
     fechaHora: datos.fechaHora,
     duracionMin: datos.duracionMin,
@@ -541,17 +565,142 @@ export async function crearSolicitud(
     lat: datos.lat,
     lng: datos.lng,
     notas: datos.notas,
-    estado: 'publicada',
+    estado: dirigida ? 'propuesta' : 'publicada',
     awaitingConfirmation: false,
     metros: 0,
-    horas: { publicada: fechaHora(new Date()) },
+    horas: dirigida
+      ? { propuesta: fechaHora(new Date()) }
+      : { publicada: fechaHora(new Date()) },
   };
 
   bd.solicitudes.unshift(cruda);
 
+  if (dirigida && datos.cuidadorId) {
+    /**
+     * El interés también se crea, aunque nadie se haya "ofrecido".
+     *
+     * **Un hilo de chat es un interés más sus mensajes** —no hay tabla de
+     * conversaciones— así que sin esta fila el dueño y el cuidador no podrían
+     * escribirse sobre el pedido. Y es cuando más falta hace: el cuidador está
+     * decidiendo si acepta.
+     *
+     * Sin mensaje, a diferencia de cuando el cuidador se ofrece: ahí el texto
+     * es su presentación, y aquí no hay presentación que hacer.
+     */
+    bd.intereses.push({
+      id: nuevoId('i'),
+      solicitudId: cruda.id,
+      cuidadorId: datos.cuidadorId,
+      mensaje: '',
+      metros: 0,
+    });
+
+    bd.notificaciones.unshift({
+      id: nuevoId('n'),
+      tipo: 'propuesta',
+      titulo: `Te pidieron el paseo de ${mascotasPorId(cruda.mascotaIds).map((m) => m.nombre).join(' y ')}`,
+      cuerpo: `Solicitud ${cruda.codigo} · ${fechaHora(cruda.fechaHora)} en ${cruda.direccion}. Acepta o avisa que no puedes.`,
+      horaEtiqueta: 'Ahora',
+      leida: false,
+      solicitudId: cruda.id,
+      accionEtiqueta: 'Responder',
+    });
+  }
+
   return esperar({
     solicitud: serializarSolicitud(cruda, { papel: 'dueno' }),
-    toast: 'Solicitud publicada · los cuidadores cercanos ya la ven',
+    toast: dirigida
+      ? `Pedido enviado · ${usuario(datos.cuidadorId!).primerNombre} tiene que confirmarlo`
+      : 'Solicitud publicada · los cuidadores cercanos ya la ven',
+  });
+}
+
+/**
+ * ¿Cabe este paseo en algún hueco libre del cuidador?
+ *
+ * Espejo de `huecoDisponible` del servidor, y calculado con la misma función
+ * que alimenta el buscador: lo que se acepta es exactamente lo que se ofreció.
+ */
+function huecoDisponibleMock(
+  cuidadorId: string,
+  fechaHora: Date,
+  duracionMin: number,
+): boolean {
+  const dias = proyectar(cuidadorId, duracionMin);
+  const hoy = inicioDeDia(new Date()).getTime();
+  const indice = Math.round((inicioDeDia(fechaHora).getTime() - hoy) / DIA_MS);
+
+  const dia = dias[indice];
+  if (!dia) return false;
+
+  const desde = minutosDelDia(fechaHora);
+  const hasta = desde + duracionMin;
+
+  // Contenido por completo, no solapado: un paseo que empieza dentro del hueco
+  // pero acaba fuera no cabe.
+  return dia.huecos.some((h) => h.desdeMin <= desde && h.hastaMin >= hasta);
+}
+
+/**
+ * El cuidador responde a un pedido directo: una función para el sí y el no.
+ *
+ * Rechazar **no republica** la solicitud. Queda `cancelada` conservando el
+ * cuidador, que es lo que permite que su detalle ofrezca los otros huecos de
+ * ese mismo cuidador en vez de dejar al dueño sin salida.
+ */
+export async function responderPropuesta(
+  solicitudId: string,
+  acepta: boolean,
+  motivo?: string,
+): Promise<{ solicitud: Solicitud; toast: string }> {
+  const cruda = buscarSolicitud(solicitudId);
+
+  if (cruda.estado !== 'propuesta') {
+    throw new ErrorApi('Ya respondiste a este pedido', 'servidor', 409);
+  }
+
+  const nombres = mascotasPorId(cruda.mascotaIds).map((m) => m.nombre).join(' y ');
+  const quien = cruda.cuidadorId ? usuario(cruda.cuidadorId).primerNombre : '';
+
+  if (acepta) {
+    cruda.estado = 'aceptada';
+    // El código nace aquí, igual que al aceptar a un interesado: desde este
+    // momento hay dos partes y un perro que entregar.
+    cruda.codigoEntrega = `${Math.floor(1000 + Math.random() * 9000)}`;
+    cruda.intentosEntrega = 0;
+    marcarHora(cruda, 'aceptada');
+  } else {
+    cruda.estado = 'cancelada';
+    marcarHora(cruda, 'cancelada');
+  }
+
+  bd.notificaciones.unshift({
+    id: nuevoId('n'),
+    tipo: acepta ? 'aceptado' : 'rechazada',
+    titulo: acepta
+      ? `${quien} aceptó el paseo de ${nombres}`
+      : `${quien} no puede con el paseo de ${nombres}`,
+    cuerpo: acepta
+      ? `Solicitud ${cruda.codigo} · ${fechaHora(cruda.fechaHora)}. Tienes un código de 4 dígitos para dárselo cuando venga por tu mascota.`
+      : motivo
+        ? `«${motivo}» · Mira sus otros horarios o busca otro cuidador.`
+        : 'Mira sus otros horarios o busca otro cuidador.',
+    horaEtiqueta: 'Ahora',
+    leida: false,
+    solicitudId,
+    ...(acepta ? {} : { accionEtiqueta: 'Ver' }),
+  });
+
+  // El aviso del pedido ya cumplió: acaba de responderlo.
+  bd.notificaciones = bd.notificaciones.filter(
+    (n) => !(n.tipo === 'propuesta' && n.solicitudId === solicitudId),
+  );
+
+  return esperar({
+    solicitud: serializarSolicitud(cruda, { papel: 'cuidador' }),
+    toast: acepta
+      ? `Aceptaste el paseo de ${nombres} · te van a pedir un código al llegar`
+      : `Avisaste que no puedes con el paseo de ${nombres}`,
   });
 }
 

@@ -59,6 +59,21 @@ import {
 } from '../src/utiles/tarifa.ts';
 
 import {
+  conMargen,
+  FRANJAS as FRANJAS_HORARIO,
+  huecosQueCaben,
+  MARGEN_ENTRE_PASEOS_MIN,
+  MINUTOS_POR_DIA,
+  normalizarDia,
+  problemaDelTramo,
+  recortar,
+  restar,
+  tramoDelPaseo,
+  TRAMO_MINIMO_MIN,
+  type Tramo as TramoHorario,
+} from '../src/utiles/horario.ts';
+
+import {
   CENTRO_CERCADO,
   distanciaEnMetros,
   estaEnCochabamba,
@@ -612,6 +627,98 @@ prueba('el desglose explica el precio sin inventar líneas', () => {
 
   // Sin mascotas no hay nada que desglosar.
   assert.deepEqual(desglosar(TARIFA, 60, []), []);
+});
+
+console.log('\nEl horario del cuidador (espejo del backend)\n');
+
+const tr = (desdeH: number, hastaH: number): TramoHorario => ({
+  desdeMin: desdeH * 60,
+  hastaMin: hastaH * 60,
+});
+
+prueba('el tramo mínimo es el paseo más corto que se puede pedir', () => {
+  // Ancla con `utiles/agenda.ts`. Un tramo más corto que el paseo más corto es
+  // disponibilidad que el buscador nunca podría ofrecer.
+  assert.equal(TRAMO_MINIMO_MIN, DURACION_MIN);
+});
+
+prueba('las franjas parten el día entero, sin huecos ni solapes', () => {
+  const franjas = Object.values(FRANJAS_HORARIO);
+  assert.equal(franjas[0].desdeMin, 0);
+  assert.equal(franjas[franjas.length - 1].hastaMin, MINUTOS_POR_DIA);
+  for (let i = 1; i < franjas.length; i += 1) {
+    assert.equal(franjas[i].desdeMin, franjas[i - 1].hastaMin);
+  }
+});
+
+prueba('los tramos que se tocan o se solapan se funden en uno', () => {
+  // El borde es el caso que importa: sin fundir, un paseo de 11:30 a 12:30 no
+  // cabría entre 08:00–12:00 y 12:00–15:00 aunque el cuidador esté libre.
+  assert.deepEqual(normalizarDia([tr(8, 12), tr(12, 15)]), [tr(8, 15)]);
+  assert.deepEqual(normalizarDia([tr(8, 12), tr(11, 14)]), [tr(8, 14)]);
+  assert.deepEqual(normalizarDia([tr(14, 18), tr(8, 12)]), [tr(8, 12), tr(14, 18)]);
+});
+
+prueba('los tramos imposibles dan un motivo, no una excepción a medio render', () => {
+  // Al contrario que el backend, que lanza: aquí el texto se pinta debajo del
+  // campo mientras se escribe. Los mensajes son los mismos a propósito.
+  assert.match(problemaDelTramo({ desdeMin: 720, hastaMin: 480 })!, /termina antes de empezar/);
+  assert.match(problemaDelTramo({ desdeMin: 480, hastaMin: 495 })!, /al menos 30 minutos/);
+  assert.match(problemaDelTramo({ desdeMin: -60, hastaMin: 120 })!, /salirse del día/);
+  assert.equal(problemaDelTramo(tr(8, 12)), null);
+  // El borde que sí vale: 30 minutos justos.
+  assert.equal(problemaDelTramo({ desdeMin: 480, hastaMin: 510 }), null);
+});
+
+prueba('restar un paseo parte el hueco, y el margen bloquea a los dos lados', () => {
+  // **La misma tabla que `reglas.mts` del backend.** Si los dos cálculos se
+  // separan, el simulado y la API dan listas distintas para la misma semana —
+  // que es la clase de divergencia que en este proyecto ya escondió fallos.
+  assert.deepEqual(restar([tr(8, 14)], [tr(10, 11)]), [tr(8, 10), tr(11, 14)]);
+  assert.deepEqual(restar([tr(8, 12)], [tr(15, 16)]), [tr(8, 12)]);
+  assert.deepEqual(restar([tr(8, 12)], [tr(6, 8)]), [tr(8, 12)], 'tocarse no es solaparse');
+  assert.deepEqual(restar([tr(8, 12)], [tr(7, 13)]), []);
+  assert.deepEqual(restar([tr(8, 12)], [tr(7, 9)]), [tr(9, 12)]);
+  assert.deepEqual(restar([tr(8, 12), tr(14, 18)], [tr(10, 15)]), [tr(8, 10), tr(15, 18)]);
+
+  // Un paseo de 09:00 a 10:00 no deja empezar otro a las 10:00.
+  assert.deepEqual(conMargen(tr(9, 10)), {
+    desdeMin: 9 * 60 - MARGEN_ENTRE_PASEOS_MIN,
+    hastaMin: 10 * 60 + MARGEN_ENTRE_PASEOS_MIN,
+  });
+  assert.equal(conMargen({ desdeMin: 0, hastaMin: 60 }).desdeMin, 0, 'recortado al día');
+
+  // El caso completo: libre de 08:00 a 12:00 con un paseo de 09:00 a 10:00.
+  const libres = restar([tr(8, 12)], [conMargen(tr(9, 10))]);
+  assert.deepEqual(libres, [
+    { desdeMin: 480, hastaMin: 510 },
+    { desdeMin: 630, hastaMin: 720 },
+  ]);
+  assert.deepEqual(huecosQueCaben(libres, 90), [{ desdeMin: 630, hastaMin: 720 }]);
+  assert.deepEqual(huecosQueCaben(libres, 120), []);
+});
+
+prueba('el hueco se ofrece entero y sólo si el paseo cabe', () => {
+  const libres = [tr(8, 9), tr(10, 13)];
+  assert.deepEqual(huecosQueCaben(libres, 60), libres);
+  assert.deepEqual(huecosQueCaben(libres, 90), [tr(10, 13)]);
+  assert.deepEqual(huecosQueCaben(libres, 181), []);
+  // Entero, no partido en porciones de la duración pedida.
+  assert.deepEqual(huecosQueCaben([tr(10, 13)], 60), [tr(10, 13)]);
+});
+
+prueba('recortar a la franja es lo que usa el buscador', () => {
+  assert.deepEqual(recortar(tr(8, 20), FRANJAS_HORARIO.tarde), { desdeMin: 720, hastaMin: 1080 });
+  assert.equal(recortar(tr(8, 11), FRANJAS_HORARIO.tarde), null);
+});
+
+prueba('el tramo de un paseo sale de su hora, recortado a medianoche', () => {
+  const paseo = tramoDelPaseo(new Date(2026, 9, 20, 10, 0), 90);
+  assert.deepEqual(paseo, { diaSemana: 2, desdeMin: 600, hastaMin: 690 });
+
+  // Las 23:00 más tres horas se quedan en 24:00 en vez de desbordar.
+  const nocturno = tramoDelPaseo(new Date(2026, 9, 20, 23, 0), 180);
+  assert.equal(nocturno.hastaMin, MINUTOS_POR_DIA);
 });
 
 console.log(`\n${ok} comprobaciones pasaron.\n`);
