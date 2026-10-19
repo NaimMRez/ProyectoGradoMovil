@@ -257,6 +257,27 @@ export async function crear(
     // demás. **Sin código de entrega todavía** — ése nace al aceptar, porque
     // antes no hay nada que entregar.
     if (dirigida && datos.cuidadorId) {
+      /**
+       * El interés también se crea, aunque nadie se haya "ofrecido".
+       *
+       * **Un hilo de chat es un interés más sus mensajes** —no hay tabla
+       * `conversations`— así que sin esta fila el dueño y el cuidador no
+       * podrían escribirse sobre el pedido. Y es justo cuando más falta hace:
+       * el cuidador está decidiendo si acepta y lo primero que quiere
+       * preguntar es si el perro tira de la correa.
+       *
+       * Sin mensaje, a diferencia de cuando el cuidador se ofrece. Allí el
+       * texto es su presentación; aquí no hay presentación que hacer, y poner
+       * el "Hola, me interesa este paseo" por defecto sería ponerle en la boca
+       * algo que no dijo.
+       *
+       * `metros` se queda en cero: mide desde dónde se ofreció el cuidador, y
+       * aquí no se ofreció — fue el dueño quien lo buscó.
+       */
+      await tx.interes.create({
+        data: { solicitudId: solicitud.id, cuidadorId: datos.cuidadorId, mensaje: '' },
+      });
+
       const nombres = unirNombres(solicitud.mascotas.map((p) => p.mascota.nombre));
       await tx.notificacion.create({
         data: {

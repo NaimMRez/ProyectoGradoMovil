@@ -8,12 +8,16 @@ import {
 } from '../estados';
 import {
   ErrorApi,
+  type Busqueda,
   type Conversacion,
+  type CuidadorPublico,
   type DatosMascota,
+  type DiaConHuecos,
   MENSAJE_INTERES,
   type DatosPerfil,
   type EstadoServicio,
   type Filtros,
+  type Hueco,
   type Interesado,
   type Mascota,
   type Mensaje,
@@ -22,15 +26,19 @@ import {
   type MetodoPago,
   type LecturaGps,
   type Notificacion,
+  type PerfilCuidador,
   type Recorrido,
   type Rol,
+  type SemanaHorario,
   type Sexo,
   type Solicitud,
   type Tamano,
+  type TramoHorario,
   type Usuario,
 } from '../tipos';
 import {
   CREDENCIALES,
+  HORARIOS_CRUDOS,
   INTERESES_CRUDOS,
   MASCOTAS,
   MENSAJES,
@@ -44,12 +52,14 @@ import {
   serializarConversacion,
   serializarInteres,
   serializarSolicitud,
+  type HorarioCrudo,
   type InteresCrudo,
   type SolicitudCruda,
 } from './datos';
 import {
   concuerda,
   diaRelativo,
+  DIAS_LARGOS,
   distancia,
   fechaHora,
   haceCuanto,
@@ -59,6 +69,24 @@ import {
   radioEnMetros,
 } from './formato';
 import { dentroDelTramo, tramoDuracion } from '../../utiles/agenda';
+import {
+  conMargen,
+  diaSemanaDe,
+  FRANJAS,
+  huecosQueCaben,
+  inicioDeDia,
+  instanteDe,
+  largoEnHoras,
+  minutosAHora,
+  minutosDelDia,
+  MINUTOS_POR_DIA,
+  normalizarDia,
+  recortar,
+  restar,
+  tramoDelPaseo,
+  type Franja,
+  type Tramo,
+} from '../../utiles/horario';
 import { distanciaEnMetros, origenDeBusqueda, type Punto } from '../../utiles/geo';
 import { calcularPago, type Tarifa } from '../../utiles/tarifa';
 import { emitirLocal } from '../tiempoReal';
@@ -85,6 +113,7 @@ type Almacen = {
   intereses: InteresCrudo[];
   notificaciones: Notificacion[];
   mensajes: Mensaje[];
+  horarios: HorarioCrudo[];
 };
 
 // Copias, no las constantes: las mutaciones no deben tocar el seed.
@@ -94,6 +123,7 @@ const bd: Almacen = {
   intereses: INTERESES_CRUDOS.map((i) => ({ ...i })),
   notificaciones: NOTIFICACIONES.map((n) => ({ ...n })),
   mensajes: MENSAJES.map((m) => ({ ...m })),
+  horarios: HORARIOS_CRUDOS.map((h) => ({ ...h })),
 };
 
 let contadorCodigo = 1048;
@@ -964,6 +994,232 @@ const TARIFA_MOCK: Tarifa = {
  * foto en el mismo teléfono que la eligió. Lo que no puede demostrar —que la
  * foto llegue al otro aparato— tampoco podía antes, porque no hay red en medio.
  */
+// ── El horario del cuidador ─────────────────────────────────────────────────
+
+function serializarTramo(tramo: Tramo): TramoHorario {
+  return {
+    desdeMin: tramo.desdeMin,
+    hastaMin: tramo.hastaMin,
+    desdeEtiqueta: minutosAHora(tramo.desdeMin),
+    hastaEtiqueta: minutosAHora(tramo.hastaMin),
+    rangoEtiqueta: `${minutosAHora(tramo.desdeMin)} a ${minutosAHora(tramo.hastaMin)}`,
+  };
+}
+
+/**
+ * La semana entera, con los siete días siempre presentes.
+ *
+ * Los días sin tramos van con la lista vacía y no se omiten: el editor dibuja
+ * siete filas, y que el servidor mande sólo los configurados obligaría al
+ * cliente a saber cuántos días tiene una semana.
+ */
+function serializarSemana(filas: readonly HorarioCrudo[]): SemanaHorario {
+  const dias = DIAS_LARGOS.map((etiqueta, diaSemana) => {
+    const tramos = filas
+      .filter((f) => f.diaSemana === diaSemana)
+      .map((f) => ({ desdeMin: f.desdeMin, hastaMin: f.hastaMin }))
+      .sort((a, b) => a.desdeMin - b.desdeMin);
+
+    const minutos = tramos.reduce((suma, t) => suma + (t.hastaMin - t.desdeMin), 0);
+
+    return {
+      diaSemana,
+      etiqueta,
+      tramos: tramos.map(serializarTramo),
+      resumenEtiqueta:
+        tramos.length === 0 ? 'Sin horario' : `${largoEnHoras(minutos)} disponibles`,
+    };
+  });
+
+  const total = filas.reduce((suma, f) => suma + (f.hastaMin - f.desdeMin), 0);
+
+  return {
+    dias,
+    configurado: filas.length > 0,
+    totalEtiqueta:
+      filas.length === 0
+        ? 'Todavía no configuraste tu horario'
+        : `${largoEnHoras(total)} a la semana`,
+  };
+}
+
+export async function obtenerHorario(cuidadorId: string): Promise<SemanaHorario> {
+  const suyo = bd.horarios.filter((h) => h.cuidadorId === cuidadorId);
+  return esperar(serializarSemana(suyo));
+}
+
+export async function guardarHorario(
+  cuidadorId: string,
+  dias: { diaSemana: number; tramos: Tramo[] }[],
+): Promise<{ semana: SemanaHorario; toast: string }> {
+  // Se normaliza antes de tocar nada, igual que el servidor: si algún tramo
+  // está mal, el horario anterior se queda intacto.
+  const filas: HorarioCrudo[] = [];
+  for (const dia of dias) {
+    for (const tramo of normalizarDia(dia.tramos)) {
+      filas.push({ cuidadorId, diaSemana: dia.diaSemana, ...tramo });
+    }
+  }
+
+  bd.horarios = [...bd.horarios.filter((h) => h.cuidadorId !== cuidadorId), ...filas];
+
+  const semana = serializarSemana(filas);
+
+  return esperar({
+    semana,
+    toast:
+      filas.length === 0
+        ? 'Horario vacío · no te van a llegar pedidos directos'
+        : `Horario guardado · ${semana.totalEtiqueta}`,
+  });
+}
+
+// ── Buscar cuidadores por cuándo tienen hueco ───────────────────────────────
+
+/** Los estados en los que el cuidador ya está comprometido. */
+const COMPROMETIDOS: EstadoServicio[] = ['propuesta', 'aceptada', 'enCamino', 'proceso'];
+
+const DIAS_PROYECTADOS = 7;
+const DIA_MS = 24 * 60 * 60 * 1000;
+
+function serializarHueco(inicio: Date, tramo: Tramo): Hueco {
+  return {
+    desdeMin: tramo.desdeMin,
+    hastaMin: tramo.hastaMin,
+    desde: instanteDe(inicio, tramo.desdeMin).toISOString(),
+    rangoEtiqueta: `${minutosAHora(tramo.desdeMin)} a ${minutosAHora(tramo.hastaMin)}`,
+    largoEtiqueta: `${largoEnHoras(tramo.hastaMin - tramo.desdeMin)} libres`,
+  };
+}
+
+/**
+ * Proyecta la semana de un cuidador sobre los próximos siete días.
+ *
+ * Espejo de `proyectar` en `carers.service.ts`: la plantilla menos los paseos
+ * comprometidos con su margen, recortada al presente en el día de hoy, y
+ * filtrada por si el paseo cabe.
+ */
+function proyectar(cuidadorId: string, duracionMin: number, ahora = new Date()): DiaConHuecos[] {
+  const hoy = inicioDeDia(ahora);
+  const minutosAhora = minutosDelDia(ahora);
+
+  const suyo = bd.horarios.filter((h) => h.cuidadorId === cuidadorId);
+  const comprometidos = bd.solicitudes.filter(
+    (s) => s.cuidadorId === cuidadorId && COMPROMETIDOS.includes(s.estado),
+  );
+
+  return Array.from({ length: DIAS_PROYECTADOS }, (_, i) => {
+    const inicio = new Date(hoy.getTime() + i * DIA_MS);
+    const diaSemana = diaSemanaDe(inicio);
+
+    const plantilla: Tramo[] = suyo
+      .filter((h) => h.diaSemana === diaSemana)
+      .map((h) => ({ desdeMin: h.desdeMin, hastaMin: h.hastaMin }));
+
+    const bloqueos = comprometidos
+      .filter((s) => inicioDeDia(s.fechaHora).getTime() === inicio.getTime())
+      .map((s) => conMargen(tramoDelPaseo(s.fechaHora, s.duracionMin)));
+
+    let libres = restar(plantilla, bloqueos);
+
+    if (inicio.getTime() === hoy.getTime()) {
+      libres = libres
+        .map((tr) => recortar(tr, { desdeMin: minutosAhora, hastaMin: MINUTOS_POR_DIA }))
+        .filter((tr): tr is Tramo => tr !== null);
+    }
+
+    return {
+      diaSemana,
+      fechaEtiqueta: diaRelativo(inicio, ahora),
+      huecos: huecosQueCaben(libres, duracionMin).map((tr) => serializarHueco(inicio, tr)),
+    };
+  });
+}
+
+/**
+ * Lo que se le manda al dueño de un cuidador que no conoce.
+ *
+ * **Sin correo ni teléfono**, igual que el servidor: esto es un directorio de
+ * desconocidos, y el contacto aparece cuando hay un servicio acordado.
+ */
+function serializarCuidadorPublico(u: Usuario, metros: number | null): CuidadorPublico {
+  return {
+    id: u.id,
+    nombre: u.nombre,
+    primerNombre: u.primerNombre,
+    fotoUrl: u.fotoUrl,
+    zona: u.zona,
+    paseosCompletados: u.paseosCompletados,
+    metaEtiqueta: u.metaEtiqueta,
+    distanciaEtiqueta: metros === null ? null : distancia(metros),
+  };
+}
+
+export async function buscarCuidadores(
+  fecha: Date,
+  franja: Franja,
+  duracionMin: number,
+): Promise<Busqueda> {
+  const ventana = FRANJAS[franja];
+  const dia = inicioDeDia(fecha).getTime();
+
+  const conHuecos = USUARIOS.filter((u) => u.rol === 'cuidador')
+    .map((u) => {
+      const dias = proyectar(u.id, duracionMin);
+      const elDia = dias.find(
+        (d, i) => new Date(inicioDeDia(new Date()).getTime() + i * DIA_MS).getTime() === dia,
+      );
+
+      const huecos = (elDia?.huecos ?? [])
+        .map((h) => recortar({ desdeMin: h.desdeMin, hastaMin: h.hastaMin }, ventana))
+        .filter((tr): tr is Tramo => tr !== null)
+        .filter((tr) => tr.hastaMin - tr.desdeMin >= duracionMin)
+        .map((tr) => serializarHueco(new Date(dia), tr));
+
+      return { usuario: u, huecos };
+    })
+    .filter((c) => c.huecos.length > 0);
+
+  return esperar({
+    cuidadores: conHuecos.map((c) => ({
+      ...serializarCuidadorPublico(c.usuario, null),
+      huecos: c.huecos,
+    })),
+    busquedaEtiqueta: `${DIAS_LARGOS[diaSemanaDe(fecha)]} por la ${franja}`,
+    vacioEtiqueta: 'Ningún cuidador tiene ese rato libre. Prueba otra franja u otro día.',
+  });
+}
+
+export async function obtenerCuidador(
+  cuidadorId: string,
+  duracionMin: number,
+): Promise<PerfilCuidador> {
+  const u = usuario(cuidadorId);
+  if (u.rol !== 'cuidador') {
+    throw new ErrorApi('No encontramos a este cuidador', 'noEncontrada', 404);
+  }
+
+  const suyo = bd.horarios.filter((h) => h.cuidadorId === cuidadorId);
+
+  return esperar({
+    cuidador: serializarCuidadorPublico(u, null),
+    semana: DIAS_LARGOS.map((etiqueta, diaSemana) => ({
+      diaSemana,
+      etiqueta,
+      tramos: suyo
+        .filter((h) => h.diaSemana === diaSemana)
+        .sort((a, b) => a.desdeMin - b.desdeMin)
+        .map((h) => serializarTramo({ desdeMin: h.desdeMin, hastaMin: h.hastaMin })),
+    })),
+    dias: proyectar(cuidadorId, duracionMin),
+    configurado: suyo.length > 0,
+    vacioEtiqueta:
+      suyo.length === 0
+        ? 'Este cuidador todavía no publicó su horario'
+        : 'No le queda nada libre esta semana para un paseo de esa duración',
+  });
+}
+
 export async function subirFoto(base64: string): Promise<{ ruta: string }> {
   return esperar({ ruta: `data:image/jpeg;base64,${base64}` }, 200);
 }

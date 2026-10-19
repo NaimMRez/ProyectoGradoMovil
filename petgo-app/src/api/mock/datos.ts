@@ -497,6 +497,9 @@ export const SOLICITUDES_CRUDAS: SolicitudCruda[] = [
 
 const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
   publicada: 'Publicada',
+  // Igual que en el backend: neutral, porque la misma etiqueta la leen los dos
+  // lados. El dueño espera y el cuidador sabe que le esperan.
+  propuesta: 'Esperando respuesta',
   aceptada: 'Aceptada',
   enCamino: 'En camino',
   proceso: 'En proceso',
@@ -505,21 +508,29 @@ const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
   vencida: 'Vencida',
 };
 
-/** Secuencia de estados. `cancelada` es terminal y sale de esta línea. */
-export const ORDEN_ESTADOS: EstadoServicio[] = [
-  'publicada',
-  'aceptada',
-  'enCamino',
-  'proceso',
-  'finalizada',
-];
+type Paso = { clave: EstadoServicio; etiqueta: string; icono: NombreIcono };
 
-const PASOS: { clave: EstadoServicio; etiqueta: string; icono: NombreIcono }[] = [
-  { clave: 'publicada', etiqueta: 'Solicitud publicada', icono: 'campaign' },
+const PASOS_SIGUIENTES: Paso[] = [
   { clave: 'aceptada', etiqueta: 'Solicitud aceptada', icono: 'how_to_reg' },
   { clave: 'enCamino', etiqueta: 'Cuidador en camino', icono: 'near_me' },
   { clave: 'proceso', etiqueta: 'Servicio en proceso', icono: 'directions_walk' },
   { clave: 'finalizada', etiqueta: 'Servicio finalizado', icono: 'flag' },
+];
+
+/**
+ * El primer paso depende de por qué puerta entró el servicio. Espejo exacto de
+ * `requests.serializer.ts` del backend: un timeline que empezara siempre en
+ * "Solicitud publicada" mentiría en la mitad dirigida, donde esa solicitud no
+ * se publicó nunca ni la vio ningún otro cuidador.
+ */
+const PRIMER_PASO: Record<'mercado' | 'dirigida', Paso> = {
+  mercado: { clave: 'publicada', etiqueta: 'Solicitud publicada', icono: 'campaign' },
+  dirigida: { clave: 'propuesta', etiqueta: 'Paseo pedido al cuidador', icono: 'send' },
+};
+
+const pasosDe = (dirigida: boolean): Paso[] => [
+  dirigida ? PRIMER_PASO.dirigida : PRIMER_PASO.mercado,
+  ...PASOS_SIGUIENTES,
 ];
 
 /** Espejo de `entregaPendiente` del backend. */
@@ -539,9 +550,16 @@ export function codigoAgotadoMock(cruda: SolicitudCruda): boolean {
 
 function construirHitos(cruda: SolicitudCruda): Hito[] {
   const cancelada = cruda.estado === 'cancelada';
-  const indiceActual = cancelada ? -1 : ORDEN_ESTADOS.indexOf(cruda.estado);
 
-  return PASOS.map((paso, i) => {
+  // Por qué puerta entró, deducido de las horas registradas y no del estado
+  // actual: a los cinco minutos de aceptarse una propuesta ya es `aceptada`,
+  // igual que una del mercado abierto, pero su timeline sigue siendo dirigido.
+  const dirigida = cruda.horas?.propuesta !== undefined;
+  const pasos = pasosDe(dirigida);
+  const orden = pasos.map((p) => p.clave);
+  const indiceActual = cancelada ? -1 : orden.indexOf(cruda.estado);
+
+  return pasos.map((paso, i) => {
     const hora = cruda.horas?.[paso.clave];
 
     let fase: Hito['fase'];
@@ -698,6 +716,41 @@ export type InteresCrudo = {
   mensaje: string;
   metros: number;
 };
+
+/** Un tramo de la semana declarada por un cuidador. */
+export type HorarioCrudo = { cuidadorId: string; diaSemana: number; desdeMin: number; hastaMin: number };
+
+/**
+ * Las semanas declaradas, con tres formas distintas a propósito.
+ *
+ * Son las mismas que siembra `prisma/seed.ts`, y las tres distintas porque lo
+ * que hay que poder ver es el cálculo y no el caso bonito:
+ *
+ * - **Diego** parte el día: mañana y tarde con el almuerzo en medio.
+ * - **Ana** hace jornadas largas de un tirón, de martes a sábado.
+ * - **Luis** sólo fines de semana, para ver que un cuidador desaparece del
+ *   buscador los días que no declaró.
+ *
+ * 0 = domingo, la convención de `Date.getDay()`.
+ */
+export const HORARIOS_CRUDOS: HorarioCrudo[] = [
+  ...[1, 2, 3, 4, 5].flatMap((diaSemana) => [
+    { cuidadorId: DIEGO.id, diaSemana, desdeMin: 8 * 60, hastaMin: 12 * 60 },
+    { cuidadorId: DIEGO.id, diaSemana, desdeMin: 14 * 60, hastaMin: 18 * 60 },
+  ]),
+  ...[2, 3, 4, 5, 6].map((diaSemana) => ({
+    cuidadorId: ANA.id,
+    diaSemana,
+    desdeMin: 9 * 60,
+    hastaMin: 19 * 60,
+  })),
+  ...[6, 0].map((diaSemana) => ({
+    cuidadorId: LUIS.id,
+    diaSemana,
+    desdeMin: 7 * 60,
+    hastaMin: 13 * 60,
+  })),
+];
 
 export const INTERESES_CRUDOS: InteresCrudo[] = [
   {

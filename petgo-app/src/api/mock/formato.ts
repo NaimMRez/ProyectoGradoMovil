@@ -27,6 +27,24 @@ export function enBolivia(fecha: Date): Date {
  */
 export const DIAS_CORTOS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'] as const;
 
+/**
+ * Los días enteros, para el editor de horario y el buscador.
+ *
+ * Indexados igual que `DIAS_CORTOS`, por `Date.getDay()`, que es la misma
+ * convención con la que el horario guarda el día. Dos listas con orígenes
+ * distintos —una empezando en domingo y otra en lunes— es un desfase de uno
+ * esperando a que alguien lo cometa.
+ */
+export const DIAS_LARGOS = [
+  'Domingo',
+  'Lunes',
+  'Martes',
+  'Miércoles',
+  'Jueves',
+  'Viernes',
+  'Sábado',
+] as const;
+
 function dosDigitos(n: number): string {
   return n.toString().padStart(2, '0');
 }

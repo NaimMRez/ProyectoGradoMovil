@@ -966,6 +966,28 @@ async function correr() {
   assert.equal(propuesta.cuerpo.datos.hitos[0]!.etiqueta, 'Paseo pedido al cuidador');
   paso('el timeline empieza por la puerta que usó, no por "Solicitud publicada"');
 
+  // El hilo de chat existe desde el pedido, no desde la aceptación. Es cuando
+  // más falta hace: el cuidador está decidiendo y lo primero que quiere
+  // preguntar es si el perro tira de la correa. Un pedido directo no crea
+  // "interés" en el sentido de ofrecerse, pero sí la fila que **es** el hilo.
+  const hilosDirigida = await pedir<{ id: string; vinculoEtiqueta: string }[]>(
+    'GET',
+    '/conversations',
+    { token: diego },
+  );
+  const hiloPropuesta = hilosDirigida.cuerpo.find((h) =>
+    h.vinculoEtiqueta.includes(propuesta.cuerpo.datos.codigo),
+  );
+  assert.ok(hiloPropuesta, 'un pedido directo se quedó sin hilo de chat');
+
+  const pregunta = await pedir<{ texto: string }>(
+    'POST',
+    `/conversations/${hiloPropuesta.id}/messages`,
+    { token: diego, cuerpo: { texto: '¿Momo tira de la correa?' } },
+  );
+  assert.equal(pregunta.estado, 201, JSON.stringify(pregunta.cuerpo));
+  paso('el cuidador puede preguntar por el chat antes de decidir');
+
   const choque = await pedirPaseo(conHueco.huecos[0]!.desde);
   assert.equal(choque.estado, 409, JSON.stringify(choque.cuerpo));
   assert.equal((choque.cuerpo as unknown as Error_).clave, 'huecoOcupado');

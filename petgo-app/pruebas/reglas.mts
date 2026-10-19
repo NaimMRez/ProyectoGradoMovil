@@ -8,7 +8,10 @@ import {
   SECUENCIA,
   cuidadorDebeDevolver,
   cuidadorDebeEntregar,
+  cuidadorDebeResponder,
   cuidadorPuedeAvanzar,
+  duenoEsperaRespuesta,
+  fueRechazada,
   duenoDictaCodigo,
   duenoPuedeConfirmar,
   elPaseoEmpezo,
@@ -245,6 +248,69 @@ prueba('hay recorrido si el paseo llegó a empezar, lo diga el estado o no', () 
 
   // Y sin hitos no hay nada que preguntar.
   assert.equal(elPaseoEmpezo(sol({ hitos: [] })), false);
+});
+
+prueba('regla 1b · en propuesta el cuidador responde, no avanza', () => {
+  const pedida = sol({ estado: 'propuesta', cuidadorId: 'u-cuidador' });
+
+  assert.equal(cuidadorDebeResponder(pedida), true);
+  // Y **no** se le ofrece avanzar, aunque haya cuidador asignado: desde una
+  // propuesta hay dos salidas, no un paso siguiente.
+  assert.equal(cuidadorPuedeAvanzar(pedida), false);
+  assert.equal(duenoEsperaRespuesta(pedida), true);
+
+  // En el resto de estados no hay nada que responder.
+  for (const estado of ['publicada', 'aceptada', 'enCamino', 'proceso', 'finalizada'] as const) {
+    assert.equal(cuidadorDebeResponder(sol({ estado, cuidadorId: 'u-cuidador' })), false, estado);
+  }
+});
+
+prueba('regla 1b · una propuesta no se ofrece ni se reparte', () => {
+  const pedida = sol({ estado: 'propuesta', cuidadorId: 'u-cuidador' });
+
+  // Ningún otro cuidador puede ofrecerse: no está publicada.
+  assert.equal(puedeManifestarInteres(pedida, 'u-otro'), false);
+  // Y el dueño no elige entre interesados, porque ya eligió.
+  assert.equal(puedeElegirCuidador(pedida, 'dueno'), false);
+  // Pero sí puede cancelar mientras no haya respuesta.
+  assert.equal(puedeCancelar(pedida), true);
+  // Y hay hilo de chat desde el pedido: es cuando más falta hace, porque el
+  // cuidador está decidiendo.
+  assert.equal(tieneConversacion(pedida), true);
+});
+
+prueba('un pedido rechazado se distingue de una cancelación cualquiera', () => {
+  const hito = (clave: string, fase: string) => ({ clave, fase, etiqueta: '', detalle: '' });
+
+  // Pidió y nunca llegó a aceptarse: la rechazaron.
+  const rechazada = sol({
+    estado: 'cancelada',
+    cuidadorId: 'u-cuidador',
+    hitos: [hito('propuesta', 'completado'), hito('aceptada', 'pendiente')],
+  });
+  assert.equal(fueRechazada(rechazada), true);
+
+  // Se aceptó y se canceló después. Conserva el cuidador igual, así que mirarlo
+  // no distinguiría los dos casos — hay que mirar el historial.
+  const cancelada = sol({
+    estado: 'cancelada',
+    cuidadorId: 'u-cuidador',
+    hitos: [hito('propuesta', 'completado'), hito('aceptada', 'completado')],
+  });
+  assert.equal(fueRechazada(cancelada), false);
+
+  // Y una del mercado abierto que se canceló no pasó por propuesta.
+  const delMercado = sol({
+    estado: 'cancelada',
+    hitos: [hito('publicada', 'completado'), hito('aceptada', 'pendiente')],
+  });
+  assert.equal(fueRechazada(delMercado), false);
+
+  // Una propuesta que sigue en pie todavía no es un rechazo.
+  assert.equal(
+    fueRechazada(sol({ estado: 'propuesta', hitos: [hito('propuesta', 'actual')] })),
+    false,
+  );
 });
 
 prueba('el interés sólo cabe en una solicitud publicada y ajena', () => {

@@ -223,6 +223,7 @@ export const toast = {
 /** Estados del servicio. Las claves son los valores del enum del backend. */
 export type EstadoServicio =
   | 'publicada'
+  | 'propuesta'
   | 'aceptada'
   | 'enCamino'
   | 'proceso'
@@ -232,6 +233,10 @@ export type EstadoServicio =
 
 export const estado: Record<EstadoServicio, { fondo: string; texto: string }> = {
   publicada: { fondo: '#d6f0ff', texto: '#16558c' },
+  // Verde azulado apagado: está esperando una respuesta. No es el azul de
+  // `publicada` —que ya está en manos de cualquiera— ni el verde de
+  // `aceptada`, que es un sí. Es el color de algo pedido y pendiente.
+  propuesta: { fondo: '#d8eff1', texto: '#115c63' },
   aceptada: { fondo: '#d2f6dd', texto: '#00572e' },
   enCamino: { fondo: '#eae7ff', texto: '#554589' },
   proceso: { fondo: '#ffeac2', texto: '#8c4a00' },
@@ -250,7 +255,9 @@ export type TipoNotificacion =
   | 'iniciado'
   | 'aceptado'
   | 'cancelada'
-  | 'entrega';
+  | 'entrega'
+  | 'propuesta'
+  | 'rechazada';
 
 export const notificacion: Record<
   TipoNotificacion,
@@ -265,6 +272,13 @@ export const notificacion: Record<
   // código y el aviso de que se bloqueó— pasan mientras el cuidador va para
   // allá, y conviene que se reconozcan como la misma cosa.
   entrega: { fondo: '#eae7ff', icono: '#4a3b7d' },
+  // El mismo verde azulado del estado `propuesta`, para que el aviso y la
+  // etiqueta de la solicitud se reconozcan como la misma cosa.
+  propuesta: { fondo: '#d8eff1', icono: '#0f5057' },
+  // Y el rojo de `cancelada`, sin inventar un tono propio: para el dueño el
+  // resultado es exactamente ése —este paseo no va a ocurrir—, y darle un color
+  // distinto sugeriría un estado distinto que no existe.
+  rechazada: { fondo: '#ffe7e4', icono: '#a03f3c' },
 };
 
 /**

@@ -37,6 +37,11 @@ const ICONO_POR_TIPO: Record<Notificacion['tipo'], NombreIcono> = {
   // El código de entrega y el aviso de que se bloqueó. Un apretón de manos:
   // es lo que la notificación está pidiendo que ocurra en la puerta.
   entrega: 'handshake',
+  // Un pedido directo esperando respuesta. El sobre enviado, porque es
+  // exactamente eso: alguien le mandó una petición y está esperando.
+  propuesta: 'send',
+  // Y el no. El mismo icono que una cancelación, porque el resultado es ése.
+  rechazada: 'cancel',
 };
 
 function TarjetaNotificacion({

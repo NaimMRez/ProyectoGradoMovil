@@ -4,18 +4,22 @@ import {
   ErrorApi,
   type Conversacion,
   type Autorizado,
+  type Busqueda,
   type DatosDevolucion,
   type DatosMascota,
   MENSAJE_INTERES,
   type DatosPerfil,
   type Filtros,
+  type Franja,
   type Interesado,
   type LecturaGps,
   type Mascota,
   type Mensaje,
   type MetodoPago,
   type Notificacion,
+  type PerfilCuidador,
   type Recorrido,
+  type SemanaHorario,
   type Rol,
   type Sexo,
   type Solicitud,
@@ -275,12 +279,94 @@ export function crearSolicitud(
     lat: number;
     lng: number;
     notas: string;
+    /**
+     * A quién se le pide, si se le pide a alguien concreto.
+     *
+     * **Es lo que elige la puerta de entrada.** Con cuidador nace `propuesta` y
+     * sólo la ve él; sin cuidador nace `publicada` y la ven todos los que la
+     * tengan cerca. El resto del formulario es el mismo.
+     */
+    cuidadorId?: string;
   },
 ): Promise<{ solicitud: Solicitud; toast: string }> {
   return pedir<Sobre<Solicitud>>('POST', '/requests', {
     ...datos,
     fechaHora: datos.fechaHora.toISOString(),
   }).then((r) => ({ solicitud: r.datos, toast: r.toast }));
+}
+
+/**
+ * El cuidador responde a un pedido directo: una llamada para el sí y el no.
+ *
+ * `acepta` en verdadero lleva a `aceptada` y crea el código de entrega; en
+ * falso lleva a `cancelada` **sin** republicar la solicitud.
+ */
+export function responderPropuesta(
+  solicitudId: string,
+  acepta: boolean,
+  motivo?: string,
+): Promise<{ solicitud: Solicitud; toast: string }> {
+  return pedir<Sobre<Solicitud>>('POST', `/requests/${solicitudId}/proposal`, {
+    acepta,
+    ...(motivo ? { motivo } : {}),
+  }).then((r) => ({ solicitud: r.datos, toast: r.toast }));
+}
+
+// ── El horario del cuidador ─────────────────────────────────────────────────
+
+export function obtenerHorario(_cuidadorId: string): Promise<SemanaHorario> {
+  // El id va en la firma y no se usa: quién pregunta lo dice el token. Está
+  // para que el adaptador simulado —que no tiene token— pueda cumplir la misma
+  // superficie, igual que en `crearSolicitud(_duenoId, …)`.
+  return pedir<SemanaHorario>('GET', '/schedule');
+}
+
+/**
+ * Reemplaza la semana entera.
+ *
+ * Se manda completa y no tramo a tramo: el editor tiene la semana delante y la
+ * guarda de una vez, y así el guardado es idempotente — reintentarlo deja lo
+ * mismo.
+ */
+export function guardarHorario(
+  _cuidadorId: string,
+  dias: { diaSemana: number; tramos: { desdeMin: number; hastaMin: number }[] }[],
+): Promise<{ semana: SemanaHorario; toast: string }> {
+  return pedir<Sobre<SemanaHorario>>('PATCH', '/schedule', { dias }).then((r) => ({
+    semana: r.datos,
+    toast: r.toast,
+  }));
+}
+
+// ── Buscar cuidadores por cuándo tienen hueco ───────────────────────────────
+
+/**
+ * Quién tiene hueco ese día en esa franja, para un paseo de esa duración.
+ *
+ * La fecha va como `AAAA-MM-DD` **en calendario boliviano**, armada con los
+ * campos locales y no con `toISOString()`: aquél da el día en UTC, que de noche
+ * ya es el siguiente, y se buscaría un día distinto del que el usuario tocó.
+ */
+export function buscarCuidadores(
+  fecha: Date,
+  franja: Franja,
+  duracionMin: number,
+): Promise<Busqueda> {
+  const dia =
+    `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}` +
+    `-${String(fecha.getDate()).padStart(2, '0')}`;
+
+  return pedir<Busqueda>(
+    'GET',
+    `/carers/search?fecha=${dia}&franja=${encodeURIComponent(franja)}&duracionMin=${duracionMin}`,
+  );
+}
+
+export function obtenerCuidador(
+  cuidadorId: string,
+  duracionMin: number,
+): Promise<PerfilCuidador> {
+  return pedir<PerfilCuidador>('GET', `/carers/${cuidadorId}?duracionMin=${duracionMin}`);
 }
 
 // ── Intereses ───────────────────────────────────────────────────────────────

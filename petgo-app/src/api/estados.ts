@@ -16,6 +16,11 @@ import type { Entrega, EstadoServicio, Rol, Solicitud } from './tipos';
  *    `cancelada` es terminal y alcanzable desde cualquier punto.
  *    `vencida` también, y no la provoca nadie: la pone el barrido del servidor
  *    cuando llega la hora del paseo y la solicitud sigue publicada.
+ * 1b. **Hay una segunda puerta: `propuesta → aceptada`.** El dueño le pide el
+ *    paseo a un cuidador concreto, dentro de su horario, y el cuidador
+ *    responde. Las dos puertas desembocan en `aceptada` y de ahí todo es
+ *    idéntico. Si dice que no, la solicitud va a `cancelada` y **no** se
+ *    publica para otros, porque el dueño eligió a ése a propósito.
  * 2. El cuidador pasa de `aceptada` a `enCamino` él solo. Es el único avance
  *    unilateral que queda, y lo es porque sólo informa.
  * 3. **`→ proceso` no se alcanza con un botón: hace falta el código de cuatro
@@ -73,7 +78,56 @@ export function cuidadorPuedeAvanzar(solicitud: Solicitud): boolean {
   if (esTerminal(solicitud.estado)) return false;
   if (solicitud.awaitingConfirmation) return false;
   if (!solicitud.cuidadorId) return false;
+  // Y tampoco en `propuesta`, aunque ahí haya cuidador: desde una propuesta no
+  // se avanza, se responde. Lo cubre `cuidadorDebeResponder`.
   return solicitud.estado === 'aceptada';
+}
+
+/**
+ * Al cuidador le toca responder un pedido directo.
+ *
+ * Es la única acción que tiene en `propuesta`, y son dos salidas —aceptar o
+ * decir que no puede— así que la pantalla pinta dos botones y no uno.
+ *
+ * No se mezcla con `cuidadorPuedeAvanzar`: aquello es un botón que mueve el
+ * estado un paso, y esto es una decisión con dos destinos distintos. Tratarlas
+ * igual obligaría a que "avanzar" significara dos cosas según el estado, que es
+ * exactamente lo que hacía el flujo viejo antes de sacarle el código y la
+ * devolución.
+ */
+export function cuidadorDebeResponder(solicitud: Solicitud): boolean {
+  return solicitud.estado === 'propuesta' && Boolean(solicitud.cuidadorId);
+}
+
+/** El dueño pidió y está esperando. No tiene nada que hacer más que esperar. */
+export function duenoEsperaRespuesta(solicitud: Solicitud): boolean {
+  return solicitud.estado === 'propuesta';
+}
+
+/**
+ * Este pedido se rechazó, y por eso la solicitud está cancelada.
+ *
+ * Se distingue de una cancelación normal por el historial: una propuesta que
+ * acabó cancelada pasó por el hito `propuesta` y nunca llegó a `aceptada`. El
+ * estado solo no sirve —`cancelada` es `cancelada`— y mirar el `cuidadorId`
+ * tampoco, porque un servicio ya aceptado y cancelado después también lo
+ * conserva.
+ *
+ * Importa porque es la única cancelación que deja al dueño con algo que hacer:
+ * el detalle le ofrece los otros huecos de ese mismo cuidador, o buscar otro.
+ * Sin esto, "cancelada" sería un callejón sin salida.
+ */
+export function fueRechazada(solicitud: Solicitud): boolean {
+  if (solicitud.estado !== 'cancelada') return false;
+
+  const pidio = solicitud.hitos.some(
+    (h) => h.clave === 'propuesta' && h.fase !== 'pendiente',
+  );
+  const acepto = solicitud.hitos.some(
+    (h) => h.clave === 'aceptada' && h.fase !== 'pendiente',
+  );
+
+  return pidio && !acepto;
 }
 
 /**

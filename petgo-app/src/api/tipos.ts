@@ -446,6 +446,111 @@ export const FILTROS_ESTADO = [
   'Vencida',
 ] as const;
 
+// ── El horario del cuidador y la reserva dirigida ───────────────────────────
+
+/** Un tramo del horario, con sus horas ya redactadas por el servidor. */
+export type TramoHorario = {
+  desdeMin: number;
+  hastaMin: number;
+  /** "08:00". */
+  desdeEtiqueta: string;
+  /** "12:00". */
+  hastaEtiqueta: string;
+  /** "08:00 a 12:00". */
+  rangoEtiqueta: string;
+};
+
+/** Un día de la semana declarada. Los siete vienen siempre, vacíos o no. */
+export type DiaHorario = {
+  /** 0 = domingo … 6 = sábado. */
+  diaSemana: number;
+  /** "Martes". */
+  etiqueta: string;
+  tramos: TramoHorario[];
+  /** "Sin horario" · "4 h disponibles". */
+  resumenEtiqueta: string;
+};
+
+/** La semana entera del cuidador. */
+export type SemanaHorario = {
+  dias: DiaHorario[];
+  /** Si declaró algo. En falso, no aparece en el buscador. */
+  configurado: boolean;
+  /** "28 h a la semana" · "Todavía no configuraste tu horario". */
+  totalEtiqueta: string;
+};
+
+/**
+ * Un bloque libre de verdad: lo que declaró menos lo que ya tiene comprometido.
+ *
+ * Se ofrece **entero**, no partido en porciones de la duración pedida: el dueño
+ * ve "09:00 a 12:00, 3 h libres" y elige a qué hora empieza dentro de él.
+ */
+export type Hueco = {
+  desdeMin: number;
+  hastaMin: number;
+  /** El instante real en que empieza, en ISO. Es lo que se manda al pedir. */
+  desde: string;
+  /** "09:00 a 12:00". */
+  rangoEtiqueta: string;
+  /** "3 h libres". */
+  largoEtiqueta: string;
+};
+
+/** Un día del horizonte con lo que le queda libre. */
+export type DiaConHuecos = {
+  diaSemana: number;
+  /** "Hoy" · "Mañana" · "Mar 21". */
+  fechaEtiqueta: string;
+  huecos: Hueco[];
+};
+
+/**
+ * Un cuidador del directorio.
+ *
+ * **Sin correo ni teléfono**, y no por olvido: el contacto aparece cuando hay
+ * un servicio acordado, no cuando el dueño está mirando candidatos.
+ */
+export type CuidadorPublico = {
+  id: string;
+  nombre: string;
+  primerNombre: string;
+  fotoUrl: string | null;
+  zona: string;
+  paseosCompletados: number | null;
+  /** "Cuidador · 34 paseos". */
+  metaEtiqueta: string;
+  /** "500 m". Nula si el dueño no guardó su ubicación. */
+  distanciaEtiqueta: string | null;
+};
+
+/** Un resultado del buscador: el cuidador y sus huecos de ese día. */
+export type CuidadorConHuecos = CuidadorPublico & { huecos: Hueco[] };
+
+/** Las franjas con las que se busca. Parten el día entero. */
+export const FRANJAS = ['mañana', 'tarde', 'noche'] as const;
+export type Franja = (typeof FRANJAS)[number];
+
+/** La respuesta del buscador. */
+export type Busqueda = {
+  cuidadores: CuidadorConHuecos[];
+  /** "Martes por la tarde". */
+  busquedaEtiqueta: string;
+  /** Qué decir cuando no hay nadie. */
+  vacioEtiqueta: string;
+};
+
+/** El perfil de un cuidador con su semana y sus huecos. */
+export type PerfilCuidador = {
+  cuidador: CuidadorPublico;
+  /** Lo que declara trabajar, para saber cuándo volver. */
+  semana: { diaSemana: number; etiqueta: string; tramos: TramoHorario[] }[];
+  /** Lo que le queda libre de verdad en los próximos siete días. */
+  dias: DiaConHuecos[];
+  configurado: boolean;
+  vacioEtiqueta: string;
+};
+
 /** Respuesta de cualquier mutación que además deba mostrar un aviso. */
 export type Resultado<T> = {
   datos: T;
@@ -457,7 +562,15 @@ export type Resultado<T> = {
 export class ErrorApi extends Error {
   constructor(
     message: string,
-    readonly clave: 'red' | 'ubicacion' | 'yaTomada' | 'servidor' | 'noEncontrada',
+    readonly clave:
+      | 'red'
+      | 'ubicacion'
+      | 'yaTomada'
+      | 'servidor'
+      | 'noEncontrada'
+      // El hueco se ocupó entre que el dueño lo vio y lo pidió. Lleva a volver
+      // a cargar los huecos de ese cuidador, no a reintentar lo mismo.
+      | 'huecoOcupado',
     readonly estado?: number,
   ) {
     super(message);
