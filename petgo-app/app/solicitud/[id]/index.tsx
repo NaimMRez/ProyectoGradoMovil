@@ -12,6 +12,7 @@ import Mapa, { PinUbicacion, regionCercana } from '../../../src/components/Mapa'
 import PhotoPlaceholder, { Avatar } from '../../../src/components/PhotoPlaceholder';
 import PressableScale from '../../../src/components/PressableScale';
 import SheetPerfilUsuario from '../../../src/components/SheetPerfilUsuario';
+import TabBarDetalle, { ESPACIO_BARRA } from '../../../src/components/TabBarDetalle';
 import { Skeleton } from '../../../src/components/Skeleton';
 import StatusBadge from '../../../src/components/StatusBadge';
 import Texto from '../../../src/components/Texto';
@@ -138,7 +139,11 @@ export default function DetalleSolicitud() {
     <View style={{ flex: 1, backgroundColor: superficie.app }}>
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={{ paddingBottom: insets.bottom + espacio['7xl'] }}
+        // El hueco de la barra se suma al que ya había: es flotante, así que no
+        // empuja nada y sin esto la última tarjeta queda debajo.
+        contentContainerStyle={{
+          paddingBottom: insets.bottom + espacio['7xl'] + ESPACIO_BARRA,
+        }}
         showsVerticalScrollIndicator={false}
       >
         {/* ── Héroe ──────────────────────────────────────────────────────── */}
@@ -542,6 +547,10 @@ export default function DetalleSolicitud() {
         onCerrar={() => setVerPerfil(false)}
       />
 
+      {/* La barra se queda visible en el detalle, como en iOS. Sin ella, volver
+          a Mascotas o al Mapa obliga a la flecha de atrás y a buscar la pestaña
+          después. */}
+      <TabBarDetalle />
     </View>
   );
 }

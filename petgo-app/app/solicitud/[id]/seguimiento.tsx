@@ -16,6 +16,7 @@ import StatusBadge from '../../../src/components/StatusBadge';
 import TarjetaEntrega from '../../../src/components/TarjetaEntrega';
 import TarjetaRecorrido from '../../../src/components/TarjetaRecorrido';
 import TarjetaPropuesta from '../../../src/components/TarjetaPropuesta';
+import TabBarDetalle, { ESPACIO_BARRA } from '../../../src/components/TabBarDetalle';
 import TarjetaCobro, {
   AvisoFaltaPagar,
   LineaPagado,
@@ -190,7 +191,7 @@ export default function Seguimiento() {
         relleno="detalle"
         contentContainerStyle={{
           paddingTop: insets.top + espacio.xl,
-          paddingBottom: insets.bottom + espacio['7xl'],
+          paddingBottom: insets.bottom + espacio['7xl'] + ESPACIO_BARRA,
         }}
       >
         <CabeceraDetalle titulo="Seguimiento" onAtras={() => router.back()} />
@@ -479,6 +480,9 @@ export default function Seguimiento() {
         ) : null}
       </Pantalla>
 
+      {/* Igual que en el detalle: desde el seguimiento de un paseo, llegar a
+          cualquier otra pestaña eran dos o tres toques. */}
+      <TabBarDetalle />
     </View>
   );
 }
