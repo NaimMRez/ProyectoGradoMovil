@@ -211,7 +211,6 @@ type Solicitud = {
     pagado: boolean;
     comprobado: boolean | null;
     viaEtiqueta: string | null;
-    simulado: boolean;
     puedeCobrar: boolean;
     puedePagar: boolean;
     bloqueaCierre: boolean;
@@ -866,9 +865,10 @@ async function correr() {
   );
   assert.equal(cobro.estado, 200, JSON.stringify(cobro.cuerpo));
 
-  // La garantía estructural de que esto no es un cobro real: el esquema no es
-  // EMVCo ni el del BCB, así que ninguna app bancaria sabe qué hacer con él.
-  assert.match(cobro.cuerpo.carga, /^petgo-sim:\/\/pago\//, 'el QR tiene que decir que es simulado');
+  // La garantía de que ninguna app bancaria pueda actuar sobre este QR: el
+  // esquema no es EMVCo ni el del BCB. Es estructural y vive en el dato, no en
+  // un cartel en la pantalla — el usuario no tiene por qué leer nada de esto.
+  assert.match(cobro.cuerpo.carga, /^petgo-sim:\/\/pago\//, 'el esquema tiene que ser el propio');
   assert.ok(!cobro.cuerpo.carga.startsWith('0002'), 'no puede parecerse a un payload EMVCo');
   // Y lleva el monto dentro, que es la razón de ser de un QR dinámico.
   assert.match(cobro.cuerpo.carga, /[?&]monto=\d+/);
@@ -907,7 +907,7 @@ async function correr() {
   assert.equal(pagado.estado, 200, JSON.stringify(pagado.cuerpo));
   assert.equal(pagado.cuerpo.datos.cobro.pagado, true);
   assert.equal(pagado.cuerpo.datos.cobro.comprobado, true, 'un escaneo sí prueba');
-  assert.equal(pagado.cuerpo.datos.cobro.simulado, true, 'y sigue siendo simulado');
+  assert.equal(pagado.cuerpo.datos.cobro.viaEtiqueta, 'Pagado por QR');
   assert.equal(pagado.cuerpo.datos.cobro.bloqueaCierre, false);
   paso(`Camila paga escaneando: "${pagado.cuerpo.toast}"`);
 
@@ -919,17 +919,25 @@ async function correr() {
   assert.equal(dobleP.cuerpo.clave, 'yaPagado');
   paso('el testigo muere al usarse: no se puede pagar dos veces');
 
-  const avisoPago = await pedir<{ tipo: string; cuerpo: string; solicitudId: string | null }[]>(
+  const avisoPago = await pedir<
+    { tipo: string; titulo?: string; cuerpo: string; solicitudId: string | null }[]
+  >(
     'GET',
     '/notifications',
     { token: diego },
   );
   const elPago = avisoPago.cuerpo.find((n) => n.tipo === 'pago' && n.solicitudId === nuestra);
   assert.ok(elPago, 'al cuidador no le llegó el aviso del pago');
-  // **Al cuidador se le dice que es simulado.** Es el único que esperaría el
-  // dinero de verdad, así que es a quien la app no puede dejar con la duda.
-  assert.match(elPago.cuerpo, /simulado/i);
-  paso('y al cuidador se le avisa, diciéndole que el pago es simulado');
+
+  // **Nada de lo que ve el usuario dice "simulación", y eso se comprueba.** El
+  // alcance del proyecto se explica en su documento; la app dice lo mismo que
+  // diría en producción, donde PetGo tampoco mueve el dinero. Lo que sí le
+  // toca al aviso es mandar al cuidador a mirar su propia cuenta, porque el
+  // dinero va directo a él y la app no puede confirmarle que llegó.
+  assert.ok(!/simulad/i.test(elPago.cuerpo), 'el aviso no debe hablar de simulación');
+  assert.ok(!/simulad/i.test(elPago.titulo ?? ''), 'ni el título');
+  assert.match(elPago.cuerpo, /revisa tu cuenta/i);
+  paso('al cuidador se le avisa y se le manda a revisar su cuenta');
 
   // ── 8g · LA REGLA · el cuidador no cierra, el dueño sí ──────────────────
   const intento = await pedir<Error_>('POST', `/requests/${nuestra}/advance`, { token: diego });

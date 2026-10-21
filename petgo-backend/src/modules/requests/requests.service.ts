@@ -24,7 +24,6 @@ import { calcularPago } from '../../domain/tarifa.js';
 import {
   cargaQr,
   coincideNonce,
-  comprobado,
   exigirPagadoParaCerrar,
   exigirPuedeCobrar,
   exigirPuedePagar,
@@ -1039,10 +1038,14 @@ export async function registrarPago(
           usuarioId: solicitud.cuidadorId,
           tipo: TipoNotificacion.pago,
           titulo: `${primerNombre(solicitud.dueno.nombre)} pagó el paseo de ${nombres}`,
+          // Al cuidador se le dice que revise su cuenta, y eso es lo correcto
+          // también con la integración real: el dinero va directo a él, así
+          // que la app no puede confirmarle que llegó — sólo que el dueño
+          // registró el pago. Es la misma frase que tendría en producción.
           cuerpo:
             `Solicitud ${codigoSolicitud(solicitud.codigo)} · ${bolivianos(previa.pagoBs)} ` +
-            `${comprobado(datos.via) ? 'por QR' : 'en efectivo'}. ` +
-            'Es un pago simulado: no se movió dinero.',
+            `${datos.via === ViaPago.efectivo ? 'en efectivo' : 'por QR'}. ` +
+            'Revisa tu cuenta para confirmar que llegó.',
           solicitudId: id,
         },
       });
@@ -1061,9 +1064,10 @@ export async function registrarPago(
 
   return {
     datos: serializarSolicitud(actualizada, { papel: Rol.dueno }),
-    toast: comprobado(datos.via)
-      ? `Pago simulado de ${bolivianos(previa.pagoBs)} registrado`
-      : `Anotamos que pagaste ${bolivianos(previa.pagoBs)} en efectivo`,
+    toast:
+      datos.via === ViaPago.efectivo
+        ? `Anotamos que pagaste ${bolivianos(previa.pagoBs)} en efectivo`
+        : `Pago de ${bolivianos(previa.pagoBs)} registrado`,
   };
 }
 

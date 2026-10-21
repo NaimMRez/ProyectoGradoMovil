@@ -57,15 +57,19 @@ export const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
 /**
  * Cómo se lee cada vía de pago.
  *
- * Los tres textos dicen **lo que el registro prueba**, no sólo cómo se hizo:
- * "Pagado por QR" frente a "Declarado en efectivo" es la diferencia entre algo
- * que la app comprobó y algo que recogió de palabra, y esconderla detrás de un
- * "Pagado" para los tres casos sería presentar como iguales cosas que no lo son.
+ * El escaneo y el respaldo dicen lo mismo —"Pagado por QR"— porque para el
+ * dueño y el cuidador es lo mismo: el pago se hizo por QR. La diferencia entre
+ * los dos existe en `via` y sirve para el registro, no para la pantalla;
+ * explicarle a nadie que esta vez se usó el camino sin cámara sería contarle
+ * cómo está hecha la app en vez de qué pasó con su plata.
+ *
+ * El efectivo sí se distingue, y no por scrúpulo técnico: al cuidador le
+ * importa saber si el dueño pagó por QR o le dijo que ya le pagó en mano.
  */
 const ETIQUETA_VIA: Record<ViaPago, string> = {
   escaneo: 'Pagado por QR',
-  boton: 'Pagado por QR, con el respaldo sin cámara',
-  efectivo: 'Declarado en efectivo',
+  boton: 'Pagado por QR',
+  efectivo: 'Pagado en efectivo',
 };
 
 /** Lo que las reglas del cobro necesitan de una fila ya cargada. */
@@ -452,11 +456,17 @@ export function serializarSolicitud(fila: SolicitudFila, opciones: OpcionesSolic
     metodoPagoEtiqueta: etiquetaMetodoPago(fila.metodoPago),
 
     /**
-     * El cobro del servicio. **Simulado**, y el bloque lo dice.
+     * El cobro del servicio.
      *
      * Va como bloque y no como campos sueltos por lo mismo que `entrega`: sólo
      * tienen sentido juntos, y que exista ya dice que hay algo que cobrar o
      * algo cobrado.
+     *
+     * **Nada de aquí dice que el cobro sea simulado**, y es deliberado. En este
+     * modelo PetGo no mueve dinero ni cuando la integración es real: el dueño
+     * paga desde su banco y la app guarda constancia. Así que "Pagado" significa
+     * lo mismo aquí que en producción, y el alcance del proyecto se explica en
+     * su documento, no en la pantalla de alguien que acaba de pagar un paseo.
      *
      * Los dos booleanos de permiso se deciden aquí y no en la app, igual que
      * todo lo demás: la app pinta el botón que recibe. Así la regla de cuándo
@@ -482,14 +492,6 @@ export function serializarSolicitud(fila: SolicitudFila, opciones: OpcionesSolic
       viaEtiqueta: fila.pago ? ETIQUETA_VIA[fila.pago.via] : null,
 
       pagadoEnEtiqueta: fila.pago ? fechaHora(fila.pago.pagadoEn, ahora) : null,
-
-      /**
-       * Siempre verdadero mientras esto sea una simulación, y va en la
-       * respuesta a propósito: la pantalla lo necesita para poner su
-       * distintivo, y así el aviso no depende de que alguien se acuerde de
-       * escribirlo en cada sitio donde se muestre un pago.
-       */
-      simulado: true,
 
       /** Al cuidador le toca mostrar su QR. */
       puedeCobrar:
