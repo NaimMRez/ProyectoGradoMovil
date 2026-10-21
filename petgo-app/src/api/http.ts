@@ -5,6 +5,7 @@ import {
   type Conversacion,
   type Autorizado,
   type Busqueda,
+  type CargaCobro,
   type DatosDevolucion,
   type DatosMascota,
   MENSAJE_INTERES,
@@ -25,6 +26,7 @@ import {
   type Solicitud,
   type Tamano,
   type Usuario,
+  type ViaPago,
 } from './tipos';
 import type { Punto } from '../utiles/geo';
 import type { Tarifa } from '../utiles/tarifa';
@@ -309,6 +311,36 @@ export function responderPropuesta(
   return pedir<Sobre<Solicitud>>('POST', `/requests/${solicitudId}/proposal`, {
     acepta,
     ...(motivo ? { motivo } : {}),
+  }).then((r) => ({ solicitud: r.datos, toast: r.toast }));
+}
+
+// ── El cobro del servicio ───────────────────────────────────────────────────
+
+/**
+ * El cuidador abre el cobro y recibe lo que va dentro de su QR.
+ *
+ * El monto viaja dentro de la carga, que es la razón de ser de un QR dinámico:
+ * nadie teclea la cifra, así que nadie la teclea mal.
+ */
+export function abrirCobro(solicitudId: string): Promise<CargaCobro> {
+  return pedir<CargaCobro>('POST', `/requests/${solicitudId}/charge`);
+}
+
+/**
+ * El dueño registra el pago.
+ *
+ * El monto **no se manda**: lo pone el servidor desde la solicitud. Si lo
+ * mandara quien paga, nada impediría registrar un paseo de Bs 50 como pagado
+ * con Bs 1.
+ */
+export function registrarPago(
+  solicitudId: string,
+  via: ViaPago,
+  nonce?: string,
+): Promise<{ solicitud: Solicitud; toast: string }> {
+  return pedir<Sobre<Solicitud>>('POST', `/requests/${solicitudId}/payment`, {
+    via,
+    ...(nonce ? { nonce } : {}),
   }).then((r) => ({ solicitud: r.datos, toast: r.toast }));
 }
 

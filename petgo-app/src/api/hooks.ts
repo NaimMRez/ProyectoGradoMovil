@@ -19,6 +19,7 @@ import {
   type Rol,
   type Sexo,
   type Tamano,
+  type ViaPago,
 } from './tipos';
 import type { Punto } from '../utiles/geo';
 import { HAY_TIEMPO_REAL_REMOTO, tiempoReal } from './tiempoReal';
@@ -71,6 +72,48 @@ function useInvalidarSolicitud() {
       void cliente.invalidateQueries({ queryKey: claves.interesados(solicitudId) });
     }
   };
+}
+
+// ── El cobro del servicio ───────────────────────────────────────────────────
+
+/**
+ * El cuidador abre el cobro y recibe lo que va dentro de su QR.
+ *
+ * Es una mutación y no una consulta aunque sólo lea: abrir el cobro **acuña el
+ * testigo** en el servidor, así que tiene efecto. Como consulta, React Query
+ * podría repetirla al volver a la pantalla y eso no es lo que se quiere decir.
+ */
+export function useAbrirCobro(solicitudId: string | undefined) {
+  const { mostrar } = useToast();
+
+  return useMutation({
+    mutationFn: () => api.abrirCobro(solicitudId!),
+    onError: (error) => {
+      mostrar(error instanceof ErrorApi ? error.message : 'No pudimos abrir el cobro', {
+        tono: 'aviso',
+      });
+    },
+  });
+}
+
+/** El dueño registra el pago: escaneando, con el respaldo o en efectivo. */
+export function useRegistrarPago(solicitudId: string | undefined) {
+  const invalidar = useInvalidarSolicitud();
+  const { mostrar } = useToast();
+
+  return useMutation({
+    mutationFn: ({ via, nonce }: { via: ViaPago; nonce?: string }) =>
+      api.registrarPago(solicitudId!, via, nonce),
+    onSuccess: ({ toast }) => {
+      invalidar(solicitudId);
+      mostrar(toast);
+    },
+    onError: (error) => {
+      mostrar(error instanceof ErrorApi ? error.message : 'No pudimos registrar el pago', {
+        tono: 'aviso',
+      });
+    },
+  });
 }
 
 // ── El horario del cuidador y la reserva dirigida ───────────────────────────

@@ -24,6 +24,9 @@ export type NombreIcono =
   | 'send' | 'settings' | 'timeline' | 'tune'
   // Añadidos para los estados que el handoff nunca diseñó.
   | 'error_outline' | 'wifi_off' | 'refresh' | 'location_off' | 'search_off'
+  // Y para el cobro del servicio: el QR que muestra el cuidador, la cámara que
+  // lo lee, y el pago ya hecho.
+  | 'qr_code' | 'qr_code_scanner' | 'paid'
   | 'inbox' | 'photo_camera' | 'arrow_forward' | 'more_horiz' | 'logout' | 'lock' | 'visibility' | 'visibility_off';
 
 export type IconoProps = {

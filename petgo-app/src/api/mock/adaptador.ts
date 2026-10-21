@@ -9,6 +9,7 @@ import {
 import {
   ErrorApi,
   type Busqueda,
+  type CargaCobro,
   type Conversacion,
   type CuidadorPublico,
   type DatosMascota,
@@ -35,6 +36,7 @@ import {
   type Tamano,
   type TramoHorario,
   type Usuario,
+  type ViaPago,
 } from '../tipos';
 import {
   CREDENCIALES,
@@ -48,6 +50,7 @@ import {
   mascotasPorId,
   INTENTOS_ENTREGA_MAX,
   codigoAgotadoMock,
+  cobroAbiertoMock,
   entregaPendienteMock,
   serializarConversacion,
   serializarInteres,
@@ -1143,6 +1146,106 @@ const TARIFA_MOCK: Tarifa = {
  * foto en el mismo teléfono que la eligió. Lo que no puede demostrar —que la
  * foto llegue al otro aparato— tampoco podía antes, porque no hay red en medio.
  */
+// ── El cobro del servicio ───────────────────────────────────────────────────
+
+/**
+ * El cuidador abre el cobro. Espejo de `abrirCobro` del servidor.
+ *
+ * El testigo se reaprovecha si ya había uno: si rotara, el cuidador que vuelve
+ * a abrir la pantalla invalidaría el QR que el dueño tiene delante de la
+ * cámara, y el fallo se vería como "el escaneo no funciona".
+ */
+export async function abrirCobro(solicitudId: string): Promise<CargaCobro> {
+  const cruda = buscarSolicitud(solicitudId);
+
+  if ((cruda.metodoPago ?? 'efectivo') !== 'qr') {
+    throw new ErrorApi('Este paseo se paga en efectivo, no hay QR que mostrar', 'servidor', 409);
+  }
+  if (!cobroAbiertoMock(cruda)) {
+    throw new ErrorApi(
+      'Primero registra la devolución de la mascota, y después cobra',
+      'servidor',
+      409,
+    );
+  }
+
+  cruda.cobroNonce ??= Array.from({ length: 32 }, () =>
+    Math.floor(Math.random() * 16).toString(16),
+  ).join('');
+
+  return esperar({
+    // El mismo esquema propio que el servidor: ninguna app bancaria sabe
+    // interpretarlo, que es la garantía de que no se confunda con un cobro real.
+    carga: `petgo-sim://pago/${solicitudId}?monto=${cruda.pagoBs}&nonce=${cruda.cobroNonce}&v=1`,
+    monto: cruda.pagoBs,
+    montoEtiqueta: `Bs ${cruda.pagoBs}`,
+  });
+}
+
+/** El dueño registra el pago. Espejo de `registrarPago` del servidor. */
+export async function registrarPago(
+  solicitudId: string,
+  via: ViaPago,
+  nonce?: string,
+): Promise<{ solicitud: Solicitud; toast: string }> {
+  const cruda = buscarSolicitud(solicitudId);
+
+  if (cruda.pago) throw new ErrorApi('Este paseo ya está pagado', 'servidor', 409);
+  if (!cobroAbiertoMock(cruda)) {
+    throw new ErrorApi(
+      'Todavía no hay nada que pagar: falta que el cuidador registre la devolución',
+      'servidor',
+      409,
+    );
+  }
+
+  const metodo = cruda.metodoPago ?? 'efectivo';
+  if (metodo === 'efectivo' && via !== 'efectivo') {
+    throw new ErrorApi('Este paseo se acordó en efectivo', 'servidor', 409);
+  }
+  if (metodo === 'qr' && via === 'efectivo') {
+    throw new ErrorApi('Este paseo se acordó por QR', 'servidor', 409);
+  }
+
+  // El escaneo sólo vale con el testigo correcto: sin esto sería un botón con
+  // más pasos, y la prueba de presencia, adorno.
+  if (via === 'escaneo' && (!cruda.cobroNonce || cruda.cobroNonce !== nonce?.trim())) {
+    throw new ErrorApi(
+      'Ese QR no es el de este paseo. Pídele al cuidador que lo muestre otra vez.',
+      'servidor',
+      409,
+    );
+  }
+
+  cruda.pago = { via, pagadoEn: new Date() };
+  // El testigo muere al usarse, igual que el código de entrega.
+  cruda.cobroNonce = null;
+
+  const nombres = mascotasPorId(cruda.mascotaIds).map((m) => m.nombre).join(' y ');
+
+  if (cruda.cuidadorId) {
+    bd.notificaciones.unshift({
+      id: nuevoId('n'),
+      tipo: 'pago',
+      titulo: `${usuario(cruda.duenoId).primerNombre} pagó el paseo de ${nombres}`,
+      // Se le manda a revisar su cuenta, que es la frase de producción: el
+      // dinero va directo a él, así que la app no puede confirmarle que llegó.
+      cuerpo: `Solicitud ${cruda.codigo} · Bs ${cruda.pagoBs} ${via === 'efectivo' ? 'en efectivo' : 'por QR'}. Revisa tu cuenta para confirmar que llegó.`,
+      horaEtiqueta: 'Ahora',
+      leida: false,
+      solicitudId,
+    });
+  }
+
+  return esperar({
+    solicitud: serializarSolicitud(cruda, { papel: 'dueno' }),
+    toast:
+      via === 'efectivo'
+        ? `Anotamos que pagaste Bs ${cruda.pagoBs} en efectivo`
+        : `Pago de Bs ${cruda.pagoBs} registrado`,
+  });
+}
+
 // ── El horario del cuidador ─────────────────────────────────────────────────
 
 function serializarTramo(tramo: Tramo): TramoHorario {

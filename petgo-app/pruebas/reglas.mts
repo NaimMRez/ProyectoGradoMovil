@@ -58,6 +58,8 @@ import {
   type Tarifa,
 } from '../src/utiles/tarifa.ts';
 
+import { ESQUEMA_QR, leerQr } from '../src/utiles/pago.ts';
+
 import {
   conMargen,
   FRANJAS as FRANJAS_HORARIO,
@@ -719,6 +721,41 @@ prueba('el tramo de un paseo sale de su hora, recortado a medianoche', () => {
   // Las 23:00 más tres horas se quedan en 24:00 en vez de desbordar.
   const nocturno = tramoDelPaseo(new Date(2026, 9, 20, 23, 0), 180);
   assert.equal(nocturno.hastaMin, MINUTOS_POR_DIA);
+});
+
+console.log('\nEl QR del cobro (espejo del backend)\n');
+
+prueba('el lector acepta el QR de PetGo y le saca el monto', () => {
+  // **La misma tabla que `reglas.mts` del backend.** El lector vive en la app
+  // porque la cámara dispara varias veces por segundo y no puede preguntarle al
+  // servidor; si los dos se separan, la pantalla rechazaría códigos que el
+  // servidor acepta, o al revés.
+  assert.deepEqual(leerQr('petgo-sim://pago/s-1?monto=50&nonce=abc123&v=1'), {
+    solicitudId: 's-1',
+    monto: 50,
+    nonce: 'abc123',
+  });
+});
+
+prueba('un código que no es de PetGo se ignora en silencio', () => {
+  // La cámara va a leer el código de barras de un producto o el QR de una
+  // factura. Nada de eso es un error del usuario, así que `null` y a seguir.
+  assert.equal(leerQr('https://www.google.com'), null);
+  assert.equal(leerQr('00020101021226580014BR.GOV.BCB.PIX'), null, 'ni un payload real');
+  assert.equal(leerQr('no es ni una url'), null);
+  assert.equal(leerQr(''), null);
+  assert.equal(leerQr('petgo-sim://pago/s-1?monto=50'), null, 'sin nonce');
+  assert.equal(leerQr('petgo-sim://pago/?monto=50&nonce=x'), null, 'sin solicitud');
+  assert.equal(leerQr('petgo-sim://pago/s-1?monto=0&nonce=x'), null, 'monto cero');
+  assert.equal(leerQr('petgo-sim://pago/s-1?monto=-50&nonce=x'), null, 'monto negativo');
+  assert.equal(leerQr('petgo-sim://otra/s-1?monto=50&nonce=x'), null, 'otra acción');
+});
+
+prueba('el esquema es el propio de PetGo, no uno bancario', () => {
+  assert.equal(ESQUEMA_QR, 'petgo-sim');
+  // Ninguna app de banco puede actuar sobre esto, y la garantía está en el dato
+  // y no en un cartel: el usuario no lee nada de esto.
+  assert.equal(leerQr('petgo://pago/s-1?monto=50&nonce=x'), null, 'ni el esquema sin sufijo');
 });
 
 console.log(`\n${ok} comprobaciones pasaron.\n`);

@@ -266,6 +266,8 @@ export type Solicitud = {
   entrega: Entrega | null;
   /** El segundo: la devolución, o `null` si todavía no se registró. */
   devolucion: Devolucion | null;
+  /** El cobro del servicio: qué se debe, si se pagó y a quién le toca. */
+  cobro: Cobro;
   /**
    * Quién puede recibir a la mascota en este paseo. Resuelto por el servidor:
    * el de la solicitud si lleva uno, el del perfil del dueño si no.
@@ -445,6 +447,52 @@ export const FILTROS_ESTADO = [
   'Finalizada',
   'Vencida',
 ] as const;
+
+// ── El cobro del servicio ───────────────────────────────────────────────────
+
+/** Cómo se registró un pago. */
+export const VIAS_PAGO = ['escaneo', 'boton', 'efectivo'] as const;
+export type ViaPago = (typeof VIAS_PAGO)[number];
+
+/**
+ * El cobro de un servicio, tal como lo manda el servidor.
+ *
+ * Los dos permisos vienen decididos: la app pinta el botón que recibe, igual
+ * que con el resto. La regla de cuándo se puede cobrar vive en el servidor, así
+ * que cambiarla no obliga a publicar una versión nueva en la tienda.
+ */
+export type Cobro = {
+  metodo: MetodoPago;
+  /** "Bs 50". */
+  montoEtiqueta: string;
+  pagado: boolean;
+  /**
+   * Si lo registrado **prueba** el pago o sólo lo declara. Nulo sin pago.
+   *
+   * El escaneo prueba que los dos estaban ahí. El respaldo sin cámara y el
+   * efectivo no, y por eso se guardan distinto aunque al usuario se le muestre
+   * lo mismo: la diferencia es del registro.
+   */
+  comprobado: boolean | null;
+  /** "Pagado por QR" · "Pagado en efectivo". Nulo sin pago. */
+  viaEtiqueta: string | null;
+  /** "Hoy · 18:42". Nulo sin pago. */
+  pagadoEnEtiqueta: string | null;
+  /** Al cuidador le toca mostrar su QR. */
+  puedeCobrar: boolean;
+  /** Al dueño le toca pagar. */
+  puedePagar: boolean;
+  /** Si el cierre del servicio está esperando este pago. */
+  bloqueaCierre: boolean;
+};
+
+/** Lo que devuelve abrir el cobro: el contenido del QR y el monto. */
+export type CargaCobro = {
+  /** Lo que se dibuja como QR. */
+  carga: string;
+  monto: number;
+  montoEtiqueta: string;
+};
 
 // ── El horario del cuidador y la reserva dirigida ───────────────────────────
 

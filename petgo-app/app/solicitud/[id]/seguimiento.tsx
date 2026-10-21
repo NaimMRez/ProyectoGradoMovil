@@ -16,6 +16,10 @@ import StatusBadge from '../../../src/components/StatusBadge';
 import TarjetaEntrega from '../../../src/components/TarjetaEntrega';
 import TarjetaRecorrido from '../../../src/components/TarjetaRecorrido';
 import TarjetaPropuesta from '../../../src/components/TarjetaPropuesta';
+import TarjetaCobro, {
+  AvisoFaltaPagar,
+  LineaPagado,
+} from '../../../src/components/TarjetaCobro';
 import Texto from '../../../src/components/Texto';
 import {
   useAvanzarEstado,
@@ -330,17 +334,38 @@ export default function Seguimiento() {
             </View>
 
             {esDueno && duenoPuedeConfirmar(solicitud) ? (
-              <Button
-                titulo="Confirmar finalización"
-                completo
-                tamano="medio"
-                haptico="exito"
-                cargando={confirmar.isPending}
-                onPress={() => confirmar.mutate(solicitud.id)}
-              />
+              <>
+                <Button
+                  titulo="Confirmar finalización"
+                  completo
+                  tamano="medio"
+                  haptico="exito"
+                  cargando={confirmar.isPending}
+                  // Deshabilitado mientras falte el pago, en vez de dejarlo
+                  // pulsable para que el servidor lo rechace: el dueño ya tiene
+                  // la tarjeta del cobro justo encima, así que lo que falta
+                  // está a la vista y un error después del toque sólo
+                  // confirmaría lo que ya se veía.
+                  disabled={solicitud.cobro.bloqueaCierre}
+                  onPress={() => confirmar.mutate(solicitud.id)}
+                />
+                {solicitud.cobro.bloqueaCierre ? <AvisoFaltaPagar /> : null}
+              </>
             ) : null}
           </Card>
         ) : null}
+
+        {/* ── El cobro del servicio ────────────────────────────────────── */}
+        {/* Los dos permisos los decide el servidor. La app no calcula si toca
+            cobrar: pinta la tarjeta que recibe. */}
+        {solicitud.cobro.puedeCobrar ? (
+          <TarjetaCobro solicitud={solicitud} papel="cuidador" />
+        ) : solicitud.cobro.puedePagar ? (
+          <TarjetaCobro solicitud={solicitud} papel="dueno" />
+        ) : null}
+
+        {/* Y la constancia, cuando ya se pagó. */}
+        <LineaPagado solicitud={solicitud} />
 
         {/* ── El pedido directo ────────────────────────────────────────── */}
         {/* Va antes del timeline, porque es lo único de esta pantalla que pide

@@ -257,7 +257,8 @@ export type TipoNotificacion =
   | 'cancelada'
   | 'entrega'
   | 'propuesta'
-  | 'rechazada';
+  | 'rechazada'
+  | 'pago';
 
 export const notificacion: Record<
   TipoNotificacion,
@@ -279,6 +280,10 @@ export const notificacion: Record<
   // resultado es exactamente ése —este paseo no va a ocurrir—, y darle un color
   // distinto sugeriría un estado distinto que no existe.
   rechazada: { fondo: '#ffe7e4', icono: '#a03f3c' },
+  // El pago cobrado: verde, como todo lo que salió bien. Es el mismo par que
+  // `aceptado` e `iniciado` a propósito — son los tres avisos de que algo del
+  // servicio avanzó como tenía que avanzar.
+  pago: { fondo: '#d2f6dd', icono: '#005129' },
 };
 
 /**

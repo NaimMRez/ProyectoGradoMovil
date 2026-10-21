@@ -13,6 +13,7 @@ import type {
   Rol,
   Solicitud,
   Usuario,
+  ViaPago,
 } from '../tipos';
 import {
   bolivianos,
@@ -215,6 +216,10 @@ export type SolicitudCruda = {
     cuandoEtiqueta: string;
   };
   awaitingConfirmation: boolean;
+  /** El testigo del cobro por QR abierto. Muere al pagarse. */
+  cobroNonce?: string | null;
+  /** El pago, cuando el dueño ya lo registró. */
+  pago?: { via: ViaPago; pagadoEn: Date };
   /**
    * Código de entrega: los cuatro dígitos que el dueño le dicta al cuidador.
    *
@@ -523,6 +528,19 @@ const PASOS_SIGUIENTES: Paso[] = [
  * "Solicitud publicada" mentiría en la mitad dirigida, donde esa solicitud no
  * se publicó nunca ni la vio ningún otro cuidador.
  */
+/**
+ * Cómo se lee cada vía de pago. Espejo de `requests.serializer.ts`.
+ *
+ * El escaneo y el respaldo sin cámara dicen lo mismo, porque para las dos
+ * partes es lo mismo: se pagó por QR. La diferencia vive en `via` y sirve para
+ * el registro, no para la pantalla.
+ */
+const ETIQUETA_VIA: Record<ViaPago, string> = {
+  escaneo: 'Pagado por QR',
+  boton: 'Pagado por QR',
+  efectivo: 'Pagado en efectivo',
+};
+
 const PRIMER_PASO: Record<'mercado' | 'dirigida', Paso> = {
   mercado: { clave: 'publicada', etiqueta: 'Solicitud publicada', icono: 'campaign' },
   dirigida: { clave: 'propuesta', etiqueta: 'Paseo pedido al cuidador', icono: 'send' },
@@ -532,6 +550,18 @@ const pasosDe = (dirigida: boolean): Paso[] => [
   dirigida ? PRIMER_PASO.dirigida : PRIMER_PASO.mercado,
   ...PASOS_SIGUIENTES,
 ];
+
+/**
+ * Espejo de `cobroAbierto` del backend: se cobra al devolver el perro.
+ *
+ * No antes. En efectivo se paga cuando el perro vuelve, y la app no se inventa
+ * un momento distinto sólo porque sea digital.
+ */
+export function cobroAbiertoMock(cruda: SolicitudCruda): boolean {
+  return (
+    cruda.estado === 'proceso' && cruda.awaitingConfirmation && cruda.pago === undefined
+  );
+}
 
 /** Espejo de `entregaPendiente` del backend. */
 export function entregaPendienteMock(cruda: SolicitudCruda): boolean {
@@ -704,6 +734,30 @@ export function serializarSolicitud(
     interesadosConteo,
     interesadosEtiqueta: plural(interesadosConteo, 'cuidador interesado', 'cuidadores interesados'),
     hitos: construirHitos(cruda),
+
+    /**
+     * El cobro del servicio. Espejo del bloque que manda el backend.
+     *
+     * **Nada de aquí dice que sea simulado**, igual que allá: en este modelo
+     * PetGo no mueve dinero ni con la integración real —el dueño paga desde su
+     * banco y la app guarda constancia— así que "Pagado" significa lo mismo en
+     * las dos. El alcance del proyecto se explica en su documento.
+     */
+    cobro: {
+      metodo: cruda.metodoPago ?? 'efectivo',
+      montoEtiqueta: `Bs ${cruda.pagoBs}`,
+      pagado: cruda.pago !== undefined,
+      comprobado: cruda.pago ? cruda.pago.via === 'escaneo' : null,
+      viaEtiqueta: cruda.pago ? ETIQUETA_VIA[cruda.pago.via] : null,
+      pagadoEnEtiqueta: cruda.pago ? fechaHora(cruda.pago.pagadoEn) : null,
+      puedeCobrar:
+        opciones.papel === 'cuidador' &&
+        cobroAbiertoMock(cruda) &&
+        (cruda.metodoPago ?? 'efectivo') === 'qr',
+      puedePagar: opciones.papel === 'dueno' && cobroAbiertoMock(cruda),
+      bloqueaCierre:
+        (cruda.metodoPago ?? 'efectivo') === 'qr' && cruda.pago === undefined,
+    },
   };
 }
 
