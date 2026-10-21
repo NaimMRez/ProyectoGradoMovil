@@ -75,7 +75,7 @@ import { dentroDelTramo, tramoDuracion } from '../../utiles/agenda';
 import {
   conMargen,
   diaSemanaDe,
-  FRANJAS,
+  huecoDesdeLaHora,
   huecosQueCaben,
   inicioDeDia,
   instanteDe,
@@ -87,7 +87,6 @@ import {
   recortar,
   restar,
   tramoDelPaseo,
-  type Franja,
   type Tramo,
 } from '../../utiles/horario';
 import { distanciaEnMetros, origenDeBusqueda, type Punto } from '../../utiles/geo';
@@ -1334,12 +1333,23 @@ const COMPROMETIDOS: EstadoServicio[] = ['propuesta', 'aceptada', 'enCamino', 'p
 const DIAS_PROYECTADOS = 7;
 const DIA_MS = 24 * 60 * 60 * 1000;
 
-function serializarHueco(inicio: Date, tramo: Tramo): Hueco {
+/**
+ * Un hueco, con la etiqueta que corresponda a quién pregunta.
+ *
+ * `desdeLaHora` lo rotula "Desde las 10:00" en vez de "10:00 a 12:00": en el
+ * buscador la hora de inicio ya la eligió el dueño, así que repetírsela como
+ * si fuera un hallazgo esconde el dato nuevo, que es hasta cuándo se estira.
+ * En el perfil del cuidador sí interesa el rango entero, porque ahí no hay
+ * hora elegida.
+ */
+function serializarHueco(inicio: Date, tramo: Tramo, desdeLaHora = false): Hueco {
   return {
     desdeMin: tramo.desdeMin,
     hastaMin: tramo.hastaMin,
     desde: instanteDe(inicio, tramo.desdeMin).toISOString(),
-    rangoEtiqueta: `${minutosAHora(tramo.desdeMin)} a ${minutosAHora(tramo.hastaMin)}`,
+    rangoEtiqueta: desdeLaHora
+      ? `Desde las ${minutosAHora(tramo.desdeMin)}`
+      : `${minutosAHora(tramo.desdeMin)} a ${minutosAHora(tramo.hastaMin)}`,
     largoEtiqueta: `${largoEnHoras(tramo.hastaMin - tramo.desdeMin)} libres`,
   };
 }
@@ -1409,26 +1419,29 @@ function serializarCuidadorPublico(u: Usuario, metros: number | null): CuidadorP
 
 export async function buscarCuidadores(
   fecha: Date,
-  franja: Franja,
+  horaMin: number,
   duracionMin: number,
 ): Promise<Busqueda> {
-  const ventana = FRANJAS[franja];
   const dia = inicioDeDia(fecha).getTime();
+  const indice = Math.round((dia - inicioDeDia(new Date()).getTime()) / DIA_MS);
 
   const conHuecos = USUARIOS.filter((u) => u.rol === 'cuidador')
     .map((u) => {
-      const dias = proyectar(u.id, duracionMin);
-      const elDia = dias.find(
-        (d, i) => new Date(inicioDeDia(new Date()).getTime() + i * DIA_MS).getTime() === dia,
+      const elDia = proyectar(u.id, duracionMin)[indice];
+
+      // Lo que queda **desde** la hora pedida. Espejo de `huecoDesdeLaHora`:
+      // el dueño ya decidió cuándo empieza, y lo que le falta saber es hasta
+      // cuándo puede estirar el paseo.
+      const desde = huecoDesdeLaHora(
+        (elDia?.huecos ?? []).map((h) => ({ desdeMin: h.desdeMin, hastaMin: h.hastaMin })),
+        horaMin,
+        duracionMin,
       );
 
-      const huecos = (elDia?.huecos ?? [])
-        .map((h) => recortar({ desdeMin: h.desdeMin, hastaMin: h.hastaMin }, ventana))
-        .filter((tr): tr is Tramo => tr !== null)
-        .filter((tr) => tr.hastaMin - tr.desdeMin >= duracionMin)
-        .map((tr) => serializarHueco(new Date(dia), tr));
-
-      return { usuario: u, huecos };
+      return {
+        usuario: u,
+        huecos: desde ? [serializarHueco(new Date(dia), desde, true)] : [],
+      };
     })
     .filter((c) => c.huecos.length > 0);
 
@@ -1437,8 +1450,8 @@ export async function buscarCuidadores(
       ...serializarCuidadorPublico(c.usuario, null),
       huecos: c.huecos,
     })),
-    busquedaEtiqueta: `${DIAS_LARGOS[diaSemanaDe(fecha)]} por la ${franja}`,
-    vacioEtiqueta: 'Ningún cuidador tiene ese rato libre. Prueba otra franja u otro día.',
+    busquedaEtiqueta: `${DIAS_LARGOS[diaSemanaDe(fecha)]} a las ${minutosAHora(horaMin)}`,
+    vacioEtiqueta: `Ningún cuidador puede empezar a las ${minutosAHora(horaMin)} ese día. Prueba otra hora.`,
   });
 }
 

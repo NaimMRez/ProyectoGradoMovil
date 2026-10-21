@@ -62,7 +62,7 @@ import { ESQUEMA_QR, leerQr } from '../src/utiles/pago.ts';
 
 import {
   conMargen,
-  FRANJAS as FRANJAS_HORARIO,
+  huecoDesdeLaHora,
   huecosQueCaben,
   MARGEN_ENTRE_PASEOS_MIN,
   MINUTOS_POR_DIA,
@@ -644,15 +644,6 @@ prueba('el tramo mínimo es el paseo más corto que se puede pedir', () => {
   assert.equal(TRAMO_MINIMO_MIN, DURACION_MIN);
 });
 
-prueba('las franjas parten el día entero, sin huecos ni solapes', () => {
-  const franjas = Object.values(FRANJAS_HORARIO);
-  assert.equal(franjas[0].desdeMin, 0);
-  assert.equal(franjas[franjas.length - 1].hastaMin, MINUTOS_POR_DIA);
-  for (let i = 1; i < franjas.length; i += 1) {
-    assert.equal(franjas[i].desdeMin, franjas[i - 1].hastaMin);
-  }
-});
-
 prueba('los tramos que se tocan o se solapan se funden en uno', () => {
   // El borde es el caso que importa: sin fundir, un paseo de 11:30 a 12:30 no
   // cabría entre 08:00–12:00 y 12:00–15:00 aunque el cuidador esté libre.
@@ -709,9 +700,30 @@ prueba('el hueco se ofrece entero y sólo si el paseo cabe', () => {
   assert.deepEqual(huecosQueCaben([tr(10, 13)], 60), [tr(10, 13)]);
 });
 
-prueba('recortar a la franja es lo que usa el buscador', () => {
-  assert.deepEqual(recortar(tr(8, 20), FRANJAS_HORARIO.tarde), { desdeMin: 720, hastaMin: 1080 });
-  assert.equal(recortar(tr(8, 11), FRANJAS_HORARIO.tarde), null);
+prueba('el buscador contesta "¿puedes empezar a las 10:00?"', () => {
+  // **La misma tabla que `reglas.mts` del backend.** Si los dos se separan, el
+  // simulado y la API dan listas distintas para la misma pregunta.
+  const libres = [tr(9, 12), tr(15, 18)];
+
+  // Lo que queda **desde** la hora pedida, no el bloque entero: la hora de
+  // inicio ya la eligió el dueño.
+  assert.deepEqual(huecoDesdeLaHora(libres, 10 * 60, 60), { desdeMin: 600, hastaMin: 720 });
+  assert.deepEqual(huecoDesdeLaHora(libres, 16 * 60, 60), { desdeMin: 960, hastaMin: 1080 });
+
+  assert.equal(huecoDesdeLaHora(libres, 13 * 60, 60), null, 'entre los dos bloques');
+  assert.equal(huecoDesdeLaHora(libres, 12 * 60, 30), null, 'justo al cerrar');
+  assert.equal(huecoDesdeLaHora(libres, 11 * 60 + 45, 30), null, 'quedan 15 min');
+  assert.deepEqual(
+    huecoDesdeLaHora(libres, 11 * 60 + 30, 30),
+    { desdeMin: 690, hastaMin: 720 },
+    'media hora justa sí entra',
+  );
+  assert.equal(huecoDesdeLaHora([], 10 * 60, 30), null);
+});
+
+prueba('recortar sigue sirviendo para quitar el pasado de hoy', () => {
+  assert.deepEqual(recortar(tr(8, 20), tr(12, 18)), { desdeMin: 720, hastaMin: 1080 });
+  assert.equal(recortar(tr(8, 11), tr(12, 18)), null);
 });
 
 prueba('el tramo de un paseo sale de su hora, recortado a medianoche', () => {

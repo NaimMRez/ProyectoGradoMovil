@@ -2,6 +2,7 @@ import { EstadoServicio, Rol } from '../../generated/prisma/enums.js';
 import {
   conMargen,
   diaSemanaDe,
+  huecoDesdeLaHora,
   huecosQueCaben,
   instanteDe,
   minutosAHora,
@@ -9,7 +10,6 @@ import {
   recortar,
   restar,
   tramoDelPaseo,
-  type Franja,
   type Tramo,
 } from '../../domain/horario.js';
 import { metrosEntre } from '../../lib/geo.js';
@@ -299,7 +299,8 @@ export type CuidadorConHuecos = ReturnType<typeof serializarCuidador> & {
  */
 export async function buscarCuidadores(opciones: {
   fecha: Date;
-  franja: Tramo & { nombre: Franja };
+  /** La hora a la que el dueño quiere empezar, en minutos del día. */
+  horaMin: number;
   duracionMin: number;
   /** Desde dónde se mide la distancia. Nulo si el dueño no guardó ubicación. */
   origen: { lat: number; lng: number } | null;
@@ -309,13 +310,15 @@ export async function buscarCuidadores(opciones: {
   const diaSemana = diaSemanaDe(opciones.fecha);
   const diaBuscado = inicioDelDia(opciones.fecha).getTime();
 
+  // Los candidatos se acotan en la base antes de calcular nada: sólo quienes
+  // tengan un tramo declarado ese día de la semana que **contenga** la hora
+  // pedida y deje sitio para el paseo más corto. Eso deja fuera a casi todos
+  // con una consulta indexada; lo que queda pasa por la aritmética.
   const candidatos = await prisma.horarioCuidador.findMany({
     where: {
       diaSemana,
-      // Solape con la franja: empieza antes de que acabe y acaba después de que
-      // empiece. Tocarse en el borde no cuenta.
-      desdeMin: { lt: opciones.franja.hastaMin },
-      hastaMin: { gt: opciones.franja.desdeMin },
+      desdeMin: { lte: opciones.horaMin },
+      hastaMin: { gte: opciones.horaMin + opciones.duracionMin },
       cuidador: { rol: Rol.cuidador },
     },
     select: { cuidadorId: true },
@@ -352,15 +355,25 @@ export async function buscarCuidadores(opciones: {
     const dia = dias.find((d) => d.inicio.getTime() === diaBuscado);
     if (!dia) continue;
 
-    // Ahora sí se recorta a la franja, y se vuelve a exigir que el paseo quepa:
-    // un hueco de 11:00 a 13:00 toca la tarde, pero sólo deja una hora dentro
-    // de ella, y un paseo de dos horas no cabe en esa hora.
-    const enFranja = dia.huecos
-      .map((h) => recortar({ desdeMin: h.desdeMin, hastaMin: h.hastaMin }, opciones.franja))
-      .filter((t): t is Tramo => t !== null)
-      .filter((t) => t.hastaMin - t.desdeMin >= opciones.duracionMin);
+    /**
+     * El hueco que **contiene** la hora pedida, recortado a partir de ella.
+     *
+     * Antes se recortaba a una franja de seis horas y se devolvían todos los
+     * trozos que cayeran dentro. Con una hora concreta la pregunta es otra y
+     * más simple: "¿puedes empezar a las 10:00?". Así que se busca el bloque
+     * que la contenga y se devuelve lo que queda **desde ahí** — que es
+     * exactamente lo que el dueño necesita saber para elegir la duración.
+     *
+     * Como mucho hay uno: los huecos vienen unidos y disjuntos, así que una
+     * hora cae en uno o en ninguno.
+     */
+    const desde = huecoDesdeLaHora(dia.huecos, opciones.horaMin, opciones.duracionMin);
+    if (!desde) continue;
 
-    if (enFranja.length === 0) continue;
+    // Va como lista de uno porque la respuesta sigue siendo una lista de
+    // huecos: la pantalla pinta lo que reciba, y el día que haga falta ofrecer
+    // más de uno —otra hora cercana, por ejemplo— no cambia el contrato.
+    const desdeLaHora = [desde];
 
     conDistancia.push({
       fila: cuidador,
@@ -368,7 +381,7 @@ export async function buscarCuidadores(opciones: {
         opciones.origen && cuidador.lat !== null && cuidador.lng !== null
           ? metrosEntre(opciones.origen, { lat: cuidador.lat, lng: cuidador.lng })
           : null,
-      huecos: enFranja,
+      huecos: desdeLaHora,
       dia,
     });
   }
@@ -395,7 +408,10 @@ export async function buscarCuidadores(opciones: {
         desdeMin: t.desdeMin,
         hastaMin: t.hastaMin,
         desde: desde.toISOString(),
-        rangoEtiqueta: `${minutosAHora(t.desdeMin)} a ${minutosAHora(t.hastaMin)}`,
+        // "Desde las 10:00" y no "10:00 a 12:00": la hora de inicio ya la
+        // eligió el dueño, así que repetírsela como si fuera un hallazgo
+        // esconde el dato nuevo, que es hasta cuándo puede estirarse.
+        rangoEtiqueta: `Desde las ${minutosAHora(t.desdeMin)}`,
         largoEtiqueta: largoEtiqueta(t.hastaMin - t.desdeMin),
       };
     }),

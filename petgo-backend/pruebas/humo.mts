@@ -1077,7 +1077,8 @@ async function correr() {
   const encontrados = await pedir<{
     cuidadores: { id: string; primerNombre: string; huecos: Hueco[] }[];
     busquedaEtiqueta: string;
-  }>('GET', `/carers/search?fecha=${fechaBuscada}&franja=mañana&duracionMin=60`, {
+  }>('GET', // 600 son las 10:00, dentro del tramo de 09:00 a 18:00 que declara arriba.
+    `/carers/search?fecha=${fechaBuscada}&horaMin=600&duracionMin=60`, {
     token: camila,
   });
   assert.equal(encontrados.estado, 200, JSON.stringify(encontrados.cuerpo));
@@ -1093,20 +1094,21 @@ async function correr() {
   );
 
   // Fuera de su horario no aparece. La comprobación es **sobre Diego** y no
-  // sobre la lista entera: el seed le da horario de noche a Ana —hasta las
-  // 19:00— así que exigir una lista vacía era afirmar algo falso sobre otro
-  // cuidador. Pasó un tiempo por casualidad, hasta que el día buscado cambió.
+  // sobre la lista entera: el seed le da horario hasta las 19:00 a Ana, así que
+  // exigir una lista vacía era afirmar algo falso sobre otro cuidador. Pasó un
+  // tiempo por casualidad, hasta que el día buscado cambió.
   const deNoche = await pedir<{ cuidadores: { id: string }[] }>(
     'GET',
-    `/carers/search?fecha=${fechaBuscada}&franja=noche&duracionMin=60`,
+    // 1260 son las 21:00, fuera de su horario.
+    `/carers/search?fecha=${fechaBuscada}&horaMin=1260&duracionMin=60`,
     { token: camila },
   );
   assert.equal(deNoche.estado, 200, JSON.stringify(deNoche.cuerpo));
   assert.ok(
     !deNoche.cuerpo.cuidadores.some((c) => c.id === loginDiego.cuerpo.usuario.id),
-    'Diego salió de noche, y su horario acaba a las 18:00',
+    'Diego salió a las 21:00, y su horario acaba a las 18:00',
   );
-  paso('fuera de su horario no aparece');
+  paso('a una hora fuera de su horario no aparece');
 
   const pedirPaseo = (desde: string) =>
     pedir<{ datos: Solicitud; toast: string }>('POST', '/requests', {
@@ -1209,7 +1211,8 @@ async function correr() {
   // ── 11b · Y el no, que es el caso que el tutor preguntó ─────────────────
   const tarde = await pedir<{ cuidadores: { id: string; huecos: Hueco[] }[] }>(
     'GET',
-    `/carers/search?fecha=${fechaBuscada}&franja=tarde&duracionMin=60`,
+    // 900 son las 15:00: la mañana ya la ocupó la propuesta de más arriba.
+    `/carers/search?fecha=${fechaBuscada}&horaMin=900&duracionMin=60`,
     { token: camila },
   );
   const huecoTarde = tarde.cuerpo.cuidadores.find(

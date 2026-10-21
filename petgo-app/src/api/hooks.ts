@@ -14,7 +14,6 @@ import {
   type DatosPerfil,
   type DatosDevolucion,
   type Filtros,
-  type Franja,
   type LecturaGps,
   type Rol,
   type Sexo,
@@ -52,8 +51,8 @@ export const claves = {
   // La duración entra en la clave: cambiarla cambia qué huecos caben, así que
   // son respuestas distintas y no la misma cacheada.
   cuidador: (id: string, duracionMin: number) => ['cuidador', id, duracionMin] as const,
-  busqueda: (dia: string, franja: string, duracionMin: number) =>
-    ['cuidadores', dia, franja, duracionMin] as const,
+  busqueda: (dia: string, hora: string, duracionMin: number) =>
+    ['cuidadores', dia, hora, duracionMin] as const,
 };
 
 /**
@@ -156,22 +155,23 @@ export function useGuardarHorario() {
   });
 }
 
-/** Quién tiene hueco ese día en esa franja. */
+/** Quién puede empezar un paseo ese día a esa hora. */
 export function useBuscarCuidadores(
   fecha: Date,
-  franja: Franja,
+  horaMin: number,
   duracionMin: number,
   opciones?: { enabled?: boolean },
 ) {
   // La clave va por día local y no por el instante: dos fechas del mismo día a
-  // horas distintas son la misma búsqueda.
+  // horas distintas son la misma búsqueda. La hora entra aparte, porque sí
+  // cambia la respuesta.
   const dia =
     `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}` +
     `-${String(fecha.getDate()).padStart(2, '0')}`;
 
   return useQuery({
-    queryKey: claves.busqueda(dia, franja, duracionMin),
-    queryFn: () => api.buscarCuidadores(fecha, franja, duracionMin),
+    queryKey: claves.busqueda(dia, String(horaMin), duracionMin),
+    queryFn: () => api.buscarCuidadores(fecha, horaMin, duracionMin),
     enabled: opciones?.enabled ?? true,
   });
 }

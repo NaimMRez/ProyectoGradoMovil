@@ -1,13 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { Rol } from '../../generated/prisma/enums.js';
-import {
-  diaSemanaDe,
-  esFranja,
-  FRANJAS,
-  minutosAHora,
-  type Franja,
-} from '../../domain/horario.js';
+import { diaSemanaDe, minutosAHora } from '../../domain/horario.js';
 import { metrosEntre } from '../../lib/geo.js';
 import { DIAS_LARGOS } from '../../lib/texto.js';
 import { prisma } from '../../lib/prisma.js';
@@ -86,10 +80,24 @@ const busquedaSchema = z.object({
       return dia >= hoy && dia <= ultimo;
     }, `Sólo se puede buscar dentro de los próximos ${DIAS_PROYECTADOS} días`),
 
-  franja: z
-    .string()
-    .refine(esFranja, 'La franja es mañana, tarde o noche')
-    .transform((v) => v as Franja),
+  /**
+   * La hora a la que el dueño quiere empezar, en minutos del día.
+   *
+   * Sustituye a la franja de mañana / tarde / noche. Con la franja, la pregunta
+   * era "¿tienes algo libre en estas seis horas?" y la respuesta llegaba en
+   * trozos que el dueño todavía tenía que elegir. Con la hora es "¿puedes
+   * empezar a las 10:00?", que es lo que de verdad quiere saber, y la respuesta
+   * ya le dice cuánto rato puede estirarse desde ahí.
+   *
+   * Se admite cualquier minuto del día y no sólo los de la rejilla de 15: lo
+   * que va en tramos de quince es la **duración** del paseo, no su hora de
+   * inicio, y un cuidador puede declarar que empieza a las 08:10.
+   */
+  horaMin: z.coerce
+    .number()
+    .int('La hora va en minutos enteros del día')
+    .min(0)
+    .max(24 * 60 - 1, 'Esa hora no existe'),
 
   duracionMin: duracionSchema,
 });
@@ -122,35 +130,27 @@ rutasCuidadores.get(
     // lectura, así que `validar` deja lo convertido en `req.consulta`.
     // Leyendo `req.query` llegan las cadenas sin pasar por el esquema —
     // `fecha` como texto en vez de Date— y el cálculo revienta.
-    const { fecha, franja, duracionMin } = consultaDe<Busqueda>(req);
+    const { fecha, horaMin, duracionMin } = consultaDe<Busqueda>(req);
 
     const cuidadores = await buscarCuidadores({
       fecha,
-      franja: { ...FRANJAS[franja], nombre: franja },
+      horaMin,
       duracionMin,
       origen: await origenDe(usuarioId),
     });
 
     res.json({
       cuidadores,
-      /** Lo que se preguntó, redactado, para que la pantalla no lo recomponga. */
       /**
-       * Lo que se preguntó, en los términos en que se preguntó.
-       *
-       * **Sin las horas de la franja.** "mañana" va de 00:00 a 12:00 porque las
-       * tres franjas parten el día entero y así ningún horario queda fuera de
-       * toda búsqueda, pero anunciar "mañana (00:00 a 12:00)" hace pensar que
-       * alguien pasea perros a medianoche. El nombre de la franja ya dice lo
-       * que el dueño eligió; los bordes son de la implementación.
+       * Lo que se preguntó, redactado, para que la pantalla no lo recomponga.
        *
        * `diaSemanaDe` y no `getUTCDay()` sobre `inicioDelDia`: aquél pasa por
        * `enBolivia` antes de leer, y éste devuelve un instante UTC real —las
        * 04:00 UTC de ese día— cuyo día UTC coincide con el boliviano sólo por
        * suerte. Es la trampa que documenta `lib/fechas.ts`.
        */
-      busquedaEtiqueta: `${DIAS_LARGOS[diaSemanaDe(fecha)]} por la ${franja}`,
-      vacioEtiqueta:
-        'Ningún cuidador tiene ese rato libre. Prueba otra franja u otro día.',
+      busquedaEtiqueta: `${DIAS_LARGOS[diaSemanaDe(fecha)]} a las ${minutosAHora(horaMin)}`,
+      vacioEtiqueta: `Ningún cuidador puede empezar a las ${minutosAHora(horaMin)} ese día. Prueba otra hora.`,
     });
   }),
 );

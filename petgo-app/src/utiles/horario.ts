@@ -37,20 +37,6 @@ export const TRAMO_MINIMO_MIN = 30;
  */
 export const MARGEN_ENTRE_PASEOS_MIN = 30;
 
-/**
- * Las franjas con las que busca el dueño. **Parten el día entero.**
- *
- * Una partición y no tres ventanas razonables: con huecos entre ellas, un
- * cuidador que declarara de 05:00 a 06:00 no aparecería bajo ninguna búsqueda.
- */
-export const FRANJAS = {
-  mañana: { desdeMin: 0, hastaMin: 12 * 60 },
-  tarde: { desdeMin: 12 * 60, hastaMin: 18 * 60 },
-  noche: { desdeMin: 18 * 60, hastaMin: MINUTOS_POR_DIA },
-} as const satisfies Record<string, Tramo>;
-
-export type Franja = keyof typeof FRANJAS;
-
 /** "08:00". */
 export function minutosAHora(minutos: number): string {
   const h = Math.floor(minutos / 60);
@@ -183,6 +169,30 @@ export function huecosQueCaben(
   duracionMin: number,
 ): Tramo[] {
   return libres.filter((t) => t.hastaMin - t.desdeMin >= duracionMin);
+}
+
+/**
+ * Lo que queda libre **a partir de una hora concreta**.
+ *
+ * Espejo de `huecoDesdeLaHora` del backend. Es lo que contesta la pregunta del
+ * buscador: no "¿tienes algo libre esta tarde?" sino "¿puedes empezar a las
+ * 10:00?". La respuesta útil no es el bloque entero que contiene esa hora, es
+ * lo que queda desde ella — el dueño ya decidió cuándo empieza.
+ *
+ * `null` cuando la hora no cae en ningún hueco, o cuando cae tan al final de
+ * uno que el paseo más corto ya no entra. Para quien pregunta son el mismo
+ * caso: a esa hora, no.
+ */
+export function huecoDesdeLaHora(
+  libres: readonly Tramo[],
+  horaMin: number,
+  duracionMin: number,
+): Tramo | null {
+  const bloque = libres.find((t) => t.desdeMin <= horaMin && t.hastaMin > horaMin);
+  if (!bloque) return null;
+
+  const desde = { desdeMin: horaMin, hastaMin: bloque.hastaMin };
+  return desde.hastaMin - desde.desdeMin >= duracionMin ? desde : null;
 }
 
 /** La parte de `tramo` que cae dentro de `ventana`, o `null` si no cae nada. */

@@ -69,8 +69,7 @@ import { MetodoPago, ViaPago } from '../src/generated/prisma/enums.js';
 import {
   conMargen,
   diaSemanaDe,
-  esFranja,
-  FRANJAS,
+  huecoDesdeLaHora,
   huecosQueCaben,
   instanteDe,
   MARGEN_ENTRE_PASEOS_MIN,
@@ -1095,21 +1094,6 @@ prueba('el tramo mínimo es el paseo más corto que se puede pedir', () => {
   assert.equal(TRAMO_MINIMO_MIN, DURACION_MIN);
 });
 
-prueba('las franjas parten el día entero, sin huecos ni solapes', () => {
-  const franjas = Object.values(FRANJAS);
-  assert.equal(franjas[0]!.desdeMin, 0, 'la primera franja empieza a medianoche');
-  assert.equal(franjas.at(-1)!.hastaMin, MINUTOS_POR_DIA, 'la última acaba a medianoche');
-
-  // Cada una arranca donde acaba la anterior. Un hueco entre dos dejaría
-  // cuidadores imposibles de encontrar, y un solape los mostraría dos veces.
-  for (let i = 1; i < franjas.length; i += 1) {
-    assert.equal(franjas[i]!.desdeMin, franjas[i - 1]!.hastaMin);
-  }
-
-  assert.ok(esFranja('tarde'));
-  assert.ok(!esFranja('madrugada'));
-});
-
 prueba('un horario normal se ordena y se deja igual', () => {
   assert.deepEqual(normalizarDia([tr(14, 18), tr(8, 12)]), [tr(8, 12), tr(14, 18)]);
 });
@@ -1235,12 +1219,43 @@ prueba('el hueco se ofrece entero, no partido en porciones', () => {
   assert.deepEqual(huecosQueCaben([tr(10, 13)], 60), [tr(10, 13)]);
 });
 
-prueba('solapan y recortar, que es lo que usa el buscador por franja', () => {
+prueba('el buscador contesta "¿puedes empezar a las 10:00?"', () => {
+  const libres = [tr(9, 12), tr(15, 18)];
+
+  // Lo que queda **desde** la hora pedida, no el bloque entero: el dueño ya
+  // decidió cuándo empieza, y lo que le falta saber es hasta cuándo estirar.
+  assert.deepEqual(huecoDesdeLaHora(libres, 10 * 60, 60), { desdeMin: 600, hastaMin: 720 });
+  assert.deepEqual(huecoDesdeLaHora(libres, 9 * 60, 60), { desdeMin: 540, hastaMin: 720 });
+  assert.deepEqual(huecoDesdeLaHora(libres, 16 * 60, 60), { desdeMin: 960, hastaMin: 1080 });
+
+  // Entre los dos bloques no hay nada: a esa hora, no.
+  assert.equal(huecoDesdeLaHora(libres, 13 * 60, 60), null, 'cae en el hueco entre bloques');
+  assert.equal(huecoDesdeLaHora(libres, 8 * 60, 60), null, 'antes de empezar');
+  assert.equal(huecoDesdeLaHora(libres, 20 * 60, 60), null, 'después de acabar');
+
+  // El borde de arriba es exclusivo: a las 12:00 el bloque ya terminó.
+  assert.equal(huecoDesdeLaHora(libres, 12 * 60, 30), null, 'justo al cerrar');
+
+  // Y si cae tan al final que el paseo no entra, también es no — para quien
+  // pregunta los dos casos son el mismo.
+  assert.equal(huecoDesdeLaHora(libres, 11 * 60 + 45, 30), null, 'quedan 15 min');
+  assert.deepEqual(
+    huecoDesdeLaHora(libres, 11 * 60 + 30, 30),
+    { desdeMin: 690, hastaMin: 720 },
+    'media hora justa sí entra',
+  );
+
+  assert.equal(huecoDesdeLaHora([], 10 * 60, 30), null, 'sin huecos, nada');
+});
+
+prueba('solapan y recortar, que es lo que recorta el pasado de hoy', () => {
   assert.ok(solapan(tr(8, 12), tr(11, 14)));
   assert.ok(!solapan(tr(8, 12), tr(12, 14)), 'tocarse no es solaparse');
 
-  assert.deepEqual(recortar(tr(8, 20), FRANJAS.tarde), { desdeMin: 720, hastaMin: 1080 });
-  assert.deepEqual(recortar(tr(8, 11), FRANJAS.tarde), null, 'fuera de la franja, nada');
+  // Es lo que usa la proyección para que, a las 10:00, un horario de 08:00 a
+  // 14:00 siga ofreciendo de 10:00 a 14:00 en vez de descartarse entero.
+  assert.deepEqual(recortar(tr(8, 20), tr(12, 18)), { desdeMin: 720, hastaMin: 1080 });
+  assert.deepEqual(recortar(tr(8, 11), tr(12, 18)), null, 'fuera de la ventana, nada');
 });
 
 prueba('la hora se lee en reloj de Cochabamba, no del servidor', () => {

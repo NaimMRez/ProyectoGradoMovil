@@ -67,32 +67,6 @@ export const MARGEN_ENTRE_PASEOS_MIN = 30;
 
 // ── Validar y normalizar lo que declara el cuidador ─────────────────────────
 
-/**
- * Las franjas con las que busca el dueño.
- *
- * **Parten el día entero**, igual que `tramoDuracion` parte la rejilla de
- * duraciones: cada minuto cae en una franja y sólo en una. Una partición y no
- * tres ventanas "razonables" —06:00 a 12:00, 12:00 a 18:00, 18:00 a 22:00—
- * porque con huecos entre ellas, un cuidador que declarara de 05:00 a 06:00 no
- * aparecería bajo ninguna búsqueda y no habría forma de que el dueño lo
- * encontrara.
- *
- * Que "mañana" empiece a medianoche es el precio de eso, y es un precio que no
- * se paga: nadie declara disponibilidad a las 03:00, así que la franja se lee
- * por su extremo poblado.
- */
-export const FRANJAS = {
-  mañana: { desdeMin: 0, hastaMin: 12 * 60 },
-  tarde: { desdeMin: 12 * 60, hastaMin: 18 * 60 },
-  noche: { desdeMin: 18 * 60, hastaMin: MINUTOS_POR_DIA },
-} as const satisfies Record<string, Tramo>;
-
-export type Franja = keyof typeof FRANJAS;
-
-export function esFranja(valor: string): valor is Franja {
-  return Object.hasOwn(FRANJAS, valor);
-}
-
 /** "08:00". Para los mensajes de error y las etiquetas. */
 export function minutosAHora(minutos: number): string {
   const h = Math.floor(minutos / 60);
@@ -237,6 +211,34 @@ export function huecosQueCaben(
   duracionMin: number,
 ): Tramo[] {
   return libres.filter((t) => t.hastaMin - t.desdeMin >= duracionMin);
+}
+
+/**
+ * Lo que queda libre **a partir de una hora concreta**.
+ *
+ * Es lo que contesta la pregunta del buscador desde que dejó de preguntar por
+ * franjas: no "¿tienes algo libre esta tarde?" sino "¿puedes empezar a las
+ * 10:00?". La respuesta útil no es el bloque entero que contiene esa hora, es
+ * lo que queda **desde ella** — porque el dueño ya decidió cuándo empieza, y lo
+ * que le falta saber es hasta cuándo puede estirar el paseo.
+ *
+ * Devuelve `null` cuando la hora no cae en ningún hueco, o cuando cae tan al
+ * final de uno que el paseo más corto ya no entra. Los dos casos son el mismo
+ * para quien pregunta: a esa hora, no.
+ *
+ * Da por hecho que los huecos vienen unidos y disjuntos —lo que devuelve
+ * `restar`— así que una hora cae en uno o en ninguno, nunca en dos.
+ */
+export function huecoDesdeLaHora(
+  libres: readonly Tramo[],
+  horaMin: number,
+  duracionMin: number,
+): Tramo | null {
+  const bloque = libres.find((t) => t.desdeMin <= horaMin && t.hastaMin > horaMin);
+  if (!bloque) return null;
+
+  const desde = { desdeMin: horaMin, hastaMin: bloque.hastaMin };
+  return desde.hastaMin - desde.desdeMin >= duracionMin ? desde : null;
 }
 
 /** Si un tramo cae, aunque sea en parte, dentro de otro. */

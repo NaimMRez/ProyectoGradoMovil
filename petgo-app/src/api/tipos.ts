@@ -539,9 +539,9 @@ export type Hueco = {
   hastaMin: number;
   /** El instante real en que empieza, en ISO. Es lo que se manda al pedir. */
   desde: string;
-  /** "09:00 a 12:00". */
+  /** "Desde las 10:00" en el buscador; "09:00 a 12:00" en el perfil. */
   rangoEtiqueta: string;
-  /** "3 h libres". */
+  /** "2 h libres". */
   largoEtiqueta: string;
 };
 
@@ -575,14 +575,10 @@ export type CuidadorPublico = {
 /** Un resultado del buscador: el cuidador y sus huecos de ese día. */
 export type CuidadorConHuecos = CuidadorPublico & { huecos: Hueco[] };
 
-/** Las franjas con las que se busca. Parten el día entero. */
-export const FRANJAS = ['mañana', 'tarde', 'noche'] as const;
-export type Franja = (typeof FRANJAS)[number];
-
 /** La respuesta del buscador. */
 export type Busqueda = {
   cuidadores: CuidadorConHuecos[];
-  /** "Martes por la tarde". */
+  /** "Martes a las 10:00". */
   busquedaEtiqueta: string;
   /** Qué decir cuando no hay nadie. */
   vacioEtiqueta: string;

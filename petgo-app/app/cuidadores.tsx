@@ -4,19 +4,25 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Card from '../src/components/Card';
-import Chip from '../src/components/Chip';
 import Icono from '../src/components/Icono';
 import { CabeceraDetalle } from '../src/components/Pantalla';
 import PhotoPlaceholder from '../src/components/PhotoPlaceholder';
 import PressableScale from '../src/components/PressableScale';
+import { CampoHora, useSelectorHora } from '../src/components/SelectorHora';
 import Skeleton from '../src/components/Skeleton';
 import Texto from '../src/components/Texto';
 import { useBuscarCuidadores } from '../src/api/hooks';
-import { FRANJAS, type CuidadorConHuecos, type Franja, type Hueco } from '../src/api/tipos';
+import type { CuidadorConHuecos, Hueco } from '../src/api/tipos';
 import { DIAS_CORTOS } from '../src/api/mock/formato';
-import { borde, superficie, texto, verde } from '../src/theme/colors';
+import { borde, intencion, superficie, texto, verde } from '../src/theme/colors';
 import { espacio, golpeo, radio } from '../src/theme/layout';
-import { diasElegibles, DURACION_MIN, mismoDia } from '../src/utiles/agenda';
+import {
+  diasElegibles,
+  DURACION_MIN,
+  mismoDia,
+  proximaMediaHora,
+} from '../src/utiles/agenda';
+import { minutosDelDia } from '../src/utiles/horario';
 
 /**
  * Buscar un cuidador por **cuándo** tiene hueco.
@@ -39,9 +45,30 @@ export default function Cuidadores() {
   // recálculo en cada render el día elegido saltaría solo.
   const [dias] = useState(diasElegibles);
   const [dia, setDia] = useState(() => dias[0]!);
-  const [franja, setFranja] = useState<Franja>('tarde');
 
-  const busqueda = useBuscarCuidadores(dia, franja, DURACION_MIN);
+  /**
+   * La hora a la que el dueño quiere empezar.
+   *
+   * Arranca en la próxima media hora en punto, que es el único valor con una
+   * propiedad útil: si el día elegido es hoy, está por delante del reloj. Una
+   * hora fija como las 09:00 dejaría la pantalla abriendo en vacío cada vez que
+   * alguien la consultara por la tarde.
+   */
+  const [horaMin, setHoraMin] = useState(() => minutosDelDia(proximaMediaHora()));
+
+  const busqueda = useBuscarCuidadores(dia, horaMin, DURACION_MIN);
+
+  /**
+   * Si la hora elegida ya pasó, cuando el día es hoy.
+   *
+   * Importa decirlo porque si no, el servidor contesta con la lista vacía y eso
+   * se lee como "nadie puede", que es una respuesta distinta y desanima a
+   * seguir buscando.
+   */
+  const yaPaso =
+    mismoDia(dia, new Date()) && horaMin <= minutosDelDia(new Date());
+
+  const selectorHora = useSelectorHora('¿A qué hora quieres el paseo?', setHoraMin);
 
   return (
     <View style={{ flex: 1, backgroundColor: superficie.app }}>
@@ -101,25 +128,34 @@ export default function Cuidadores() {
           })}
         </View>
 
-        {/* ── Qué franja ──────────────────────────────────────────────── */}
+        {/* ── A qué hora ──────────────────────────────────────────────── */}
+        {/* Era mañana / tarde / noche. Con una hora concreta la pregunta es la
+            que el dueño se hace de verdad —"¿quién puede a las diez?"— y la
+            respuesta ya le dice cuánto rato tiene cada uno desde ahí, en vez de
+            devolverle trozos de seis horas entre los que todavía elegir. */}
         <View
           style={{
-            flexDirection: 'row',
-            gap: espacio.md,
             marginTop: espacio.xxl,
             paddingBottom: espacio.xxl,
             borderBottomWidth: 1,
             borderBottomColor: borde.divisor,
+            gap: espacio.xs,
           }}
         >
-          {FRANJAS.map((f) => (
-            <Chip
-              key={f}
-              etiqueta={f.charAt(0).toUpperCase() + f.slice(1)}
-              activo={f === franja}
-              onPress={() => setFranja(f)}
+          <View style={{ flexDirection: 'row' }}>
+            <CampoHora
+              etiqueta="A qué hora"
+              minutos={horaMin}
+              error={yaPaso}
+              onPress={() => selectorHora.abrir(horaMin)}
             />
-          ))}
+          </View>
+
+          {yaPaso ? (
+            <Texto variante="meta" color={intencion.destructivoTexto}>
+              Esa hora ya pasó. Elige una más tarde o pasa a otro día.
+            </Texto>
+          ) : null}
         </View>
       </View>
 
@@ -133,7 +169,7 @@ export default function Cuidadores() {
         }}
         showsVerticalScrollIndicator={false}
       >
-        {busqueda.isPending ? (
+        {yaPaso ? null : busqueda.isPending ? (
           <>
             <Skeleton alto={116} radioForma={radio.xl} />
             <Skeleton alto={116} radioForma={radio.xl} />
@@ -164,6 +200,8 @@ export default function Cuidadores() {
           </View>
         )}
       </ScrollView>
+
+      {selectorHora.sheet}
     </View>
   );
 }

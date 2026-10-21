@@ -11,7 +11,6 @@ import {
   MENSAJE_INTERES,
   type DatosPerfil,
   type Filtros,
-  type Franja,
   type Interesado,
   type LecturaGps,
   type Mascota,
@@ -373,15 +372,18 @@ export function guardarHorario(
 // ── Buscar cuidadores por cuándo tienen hueco ───────────────────────────────
 
 /**
- * Quién tiene hueco ese día en esa franja, para un paseo de esa duración.
+ * Quién puede empezar un paseo ese día a esa hora.
  *
  * La fecha va como `AAAA-MM-DD` **en calendario boliviano**, armada con los
  * campos locales y no con `toISOString()`: aquél da el día en UTC, que de noche
  * ya es el siguiente, y se buscaría un día distinto del que el usuario tocó.
+ *
+ * La hora va en minutos desde la medianoche, que es como la guarda el horario
+ * del cuidador: así no hay que traducir en ninguna frontera.
  */
 export function buscarCuidadores(
   fecha: Date,
-  franja: Franja,
+  horaMin: number,
   duracionMin: number,
 ): Promise<Busqueda> {
   const dia =
@@ -390,7 +392,7 @@ export function buscarCuidadores(
 
   return pedir<Busqueda>(
     'GET',
-    `/carers/search?fecha=${dia}&franja=${encodeURIComponent(franja)}&duracionMin=${duracionMin}`,
+    `/carers/search?fecha=${dia}&horaMin=${horaMin}&duracionMin=${duracionMin}`,
   );
 }
 
