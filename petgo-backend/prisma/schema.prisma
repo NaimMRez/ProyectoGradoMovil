@@ -87,11 +87,36 @@ enum Tamano {
 ///
 /// Lo correcto sería un QR **dinámico** con el monto dentro, generado por la
 /// plataforma, como hace Yango en Bolivia desde 2024: así nadie teclea mal la
-/// cifra. Queda fuera de alcance porque exige integrarse con QR Simple a
-/// través de un banco, que es un trámite comercial y no código.
+/// cifra. Integrarlo de verdad exige QR Simple a través de un banco, de
+/// OpenBCB o de un intermediario, que es un trámite comercial y no código.
+///
+/// **El proyecto lo simula**, a petición del tutor: PetGo genera un QR
+/// dinámico con el monto dentro y registra el cobro, pero ese QR no es un QR
+/// bancario y ninguna app de banco puede actuar sobre él. Ver `Pago`.
 enum MetodoPago {
   efectivo
   qr
+}
+
+/// Cómo se disparó el registro de un pago.
+///
+/// Existe porque **no todas las formas prueban lo mismo**, y esa frontera es
+/// justo lo que hay que poder explicar:
+///
+/// - `escaneo` es la única que prueba presencia. El dueño tuvo que leer el QR
+///   de la pantalla del cuidador, igual que el cuidador tuvo que teclear el
+///   código de entrega al empezar. Son las dos pruebas del servicio, una en
+///   cada traspaso.
+/// - `boton` es el respaldo para cuando no hay cámara. Los simuladores de iOS
+///   no tienen, así que sin esto la demostración no se podría hacer.
+/// - `efectivo` es una **declaración** del dueño: pagó en mano y la app no
+///   tiene forma de comprobarlo. Se registra igual, porque la alternativa es
+///   que la mitad de los servicios no tengan rastro de pago, pero no se
+///   presenta como lo mismo que un escaneo.
+enum ViaPago {
+  escaneo
+  boton
+  efectivo
 }
 
 /// Quién recibió al perro al devolverlo.
@@ -269,6 +294,18 @@ model Solicitud {
   /// el paseo arrancara.
   codigoEntrega String? @map("handover_code")
 
+  /// El cobro por QR abierto: un testigo de un solo uso que viaja dentro del
+  /// código y que el dueño devuelve al escanearlo.
+  ///
+  /// Mismo mecanismo que `codigoEntrega` y por el mismo motivo. Nace cuando el
+  /// cuidador abre la pantalla de cobro, y se gasta al pagarse: así el pago no
+  /// se puede registrar sin haber tenido delante la pantalla del cuidador, que
+  /// es lo que convierte el escaneo en prueba de presencia y no en un botón
+  /// con más pasos.
+  ///
+  /// Nulo mientras no haya cobro abierto, y nulo otra vez en cuanto se usa.
+  cobroNonce String? @map("cobro_nonce")
+
   // ── La devolución: el segundo traspaso del perro ────────────────────────
   //
   // El cuidador la registra con una foto, dice quién recibió al perro y puede
@@ -312,6 +349,7 @@ model Solicitud {
   notificaciones Notificacion[]
   eventos        EventoEstado[]
   posiciones     PosicionServicio[]
+  pago           Pago?
 
   @@index([estado])
   @@index([duenoId])
@@ -423,6 +461,69 @@ model HorarioCuidador {
   @@unique([cuidadorId, diaSemana, desdeMin])
   @@index([cuidadorId])
   @@map("carer_schedules")
+}
+
+/// El pago del servicio. **Es una simulación, y la fila lo dice.**
+///
+/// El tutor pidió simular un cobro por QR dentro de la app. Esta tabla es el
+/// registro de ese cobro, y existe aparte de un par de columnas en `requests`
+/// por dos razones: es el rastro que el documento del proyecto necesita poder
+/// enseñar, y es **el hueco donde una integración real pondría el
+/// identificador de transacción del banco** (`referenciaExterna`). Con dos
+/// columnas sueltas ese argumento no se puede mostrar.
+///
+/// **Qué se simula y qué no**, que es lo que hay que poder defender:
+///
+/// - **Se simula el cobro.** PetGo genera un QR dinámico con el monto dentro
+///   y registra que se pagó. Ningún dinero se mueve.
+/// - **El QR no es bancario.** Codifica un `petgo-sim://…` que no sigue el
+///   estándar EMVCo ni el del BCB, así que una app de banco que lo escanee no
+///   hace nada. La garantía de que nadie lo confunda es estructural, no un
+///   cartel en la pantalla.
+/// - **El dinero iría directo al cuidador.** PetGo no custodia fondos de
+///   terceros —eso sería otro negocio ante la ASFI— igual que Yango e inDrive
+///   en Bolivia, donde el chofer muestra su propio QR.
+///
+/// Una solicitud tiene como mucho un pago, de ahí el `@unique`. Si algún día
+/// hubiera pagos parciales o devoluciones, esto deja de ser uno a uno, y será
+/// un cambio visible en vez de una columna que empieza a significar otra cosa.
+model Pago {
+  id          String @id @default(uuid())
+  solicitudId String @unique @map("request_id")
+
+  /// Lo que se cobró, en bolivianos enteros. Se copia de la solicitud al
+  /// pagar en vez de leerse de ella: un pago es un hecho de un momento, y si
+  /// la tarifa cambiara después, el registro tiene que seguir diciendo lo que
+  /// se pagó y no lo que costaría hoy.
+  monto Int
+
+  /// Con qué se pagó. También copiado, por lo mismo.
+  metodo MetodoPago
+
+  /// Cómo se disparó el registro. Es lo que distingue un pago comprobado de
+  /// uno declarado — ver `ViaPago`.
+  via ViaPago
+
+  /// Quién lo registró. Siempre el dueño: es el que paga.
+  registradoPor String @map("registrado_por")
+
+  /// **Siempre verdadero.** No hay camino en el código que escriba `false`, y
+  /// la columna existe para que ninguna fila de este proyecto pueda leerse
+  /// como una transacción real. El día que haya una integración de verdad, las
+  /// dos clases de fila se separan solas en vez de confundirse.
+  simulado Boolean @default(true)
+
+  /// Dónde iría el identificador de transacción del banco o del intermediario.
+  /// Nulo siempre, mientras esto sea una simulación. Está aquí para que el
+  /// documento pueda señalar exactamente qué campo llenaría una integración
+  /// real y qué no cambiaría del resto del modelo.
+  referenciaExterna String? @map("referencia_externa")
+
+  pagadoEn DateTime @default(now()) @map("pagado_en")
+
+  solicitud Solicitud @relation(fields: [solicitudId], references: [id], onDelete: Cascade)
+
+  @@map("payments")
 }
 
 /// Historial de transiciones, para el timeline de seguimiento.

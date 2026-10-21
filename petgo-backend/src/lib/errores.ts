@@ -46,7 +46,15 @@ export type ClaveError =
   | 'faltaResponder'
   | 'yaRespondida'
   // El hueco se ocupó entre que el dueño lo vio y lo pidió.
-  | 'huecoOcupado';
+  | 'huecoOcupado'
+  // El cobro simulado por QR. `faltaPagar` es el único que bloquea algo: el
+  // cierre del servicio cuando se acordó por QR y nadie lo pagó.
+  | 'yaPagado'
+  | 'faltaPagar'
+  | 'pagoEnEfectivo'
+  | 'pagoPorQr'
+  | 'qrInvalido'
+  | 'cobroVencido';
 
 export class ErrorHttp extends Error {
   constructor(

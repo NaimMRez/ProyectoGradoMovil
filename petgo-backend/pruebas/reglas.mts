@@ -51,6 +51,22 @@ import { metrosEntre } from '../src/lib/geo.js';
 import { resolverAutorizado } from '../src/modules/requests/requests.serializer.js';
 import { calcularPago as tarifar } from '../src/domain/tarifa.js';
 import {
+  cargaQr,
+  cobroAbierto,
+  coincideNonce,
+  comprobado,
+  ESQUEMA_QR,
+  exigirPagadoParaCerrar,
+  exigirPuedeCobrar,
+  exigirPuedePagar,
+  faltaPagarParaCerrar,
+  leerQr,
+  nonceCobro,
+  VERSION_QR,
+  type SolicitudParaCobro,
+} from '../src/domain/pago.js';
+import { MetodoPago, ViaPago } from '../src/generated/prisma/enums.js';
+import {
   conMargen,
   diaSemanaDe,
   esFranja,
@@ -1273,6 +1289,147 @@ prueba('los minutos se leen como hora para los mensajes', () => {
   assert.equal(minutosAHora(480), '08:00');
   assert.equal(minutosAHora(755), '12:35');
   assert.equal(minutosAHora(MINUTOS_POR_DIA), '24:00');
+});
+
+console.log('\nEl cobro simulado por QR\n');
+
+/** Una solicitud lista para cobrar: devolución registrada y sin pagar. */
+const cobrable = (over: Partial<SolicitudParaCobro> = {}): SolicitudParaCobro => ({
+  estado: EstadoServicio.proceso,
+  awaitingConfirmation: true,
+  duenoId: DUENO,
+  cuidadorId: CUIDADOR,
+  intentosEntrega: 0,
+  metodoPago: MetodoPago.qr,
+  pagoBs: 50,
+  cobroNonce: null,
+  pagado: false,
+  ...over,
+});
+
+prueba('el QR dice en su propio texto que es una simulación', () => {
+  const carga = cargaQr({ solicitudId: 's-1', monto: 50, nonce: 'abc123' });
+
+  // **Esto es la garantía de que nadie lo confunda, y es estructural.** El
+  // esquema no es EMVCo ni el del BCB, así que una app de banco que lo escanee
+  // no encuentra nada que hacer. Y el prefijo lo dice en cualquier sitio donde
+  // alguien inspeccione la cadena, sin que haga falta explicarlo aparte.
+  assert.ok(carga.startsWith(`${ESQUEMA_QR}://`));
+  assert.match(carga, /^petgo-sim:\/\//);
+  assert.ok(!carga.includes('00020101'), 'no puede parecerse a un payload EMVCo');
+});
+
+prueba('el QR lleva el monto dentro: nadie teclea la cifra', () => {
+  const carga = cargaQr({ solicitudId: 's-1', monto: 50, nonce: 'abc123' });
+  const leido = leerQr(carga);
+
+  assert.deepEqual(leido, { solicitudId: 's-1', monto: 50, nonce: 'abc123' });
+  assert.match(carga, new RegExp(`v=${VERSION_QR}`));
+});
+
+prueba('un QR que no es de PetGo se ignora sin ruido', () => {
+  // La cámara va a leer códigos de productos y de facturas. Eso no es un error
+  // del usuario, así que `leerQr` devuelve null y la app sigue escaneando.
+  assert.equal(leerQr('https://www.google.com'), null);
+  assert.equal(leerQr('00020101021226580014BR.GOV.BCB.PIX'), null, 'ni un payload real');
+  assert.equal(leerQr('no es ni una url'), null);
+  assert.equal(leerQr(''), null);
+  // Y uno nuestro al que le falta algo tampoco pasa.
+  assert.equal(leerQr('petgo-sim://pago/s-1?monto=50'), null, 'sin nonce');
+  assert.equal(leerQr('petgo-sim://pago/?monto=50&nonce=x'), null, 'sin solicitud');
+  assert.equal(leerQr('petgo-sim://pago/s-1?monto=0&nonce=x'), null, 'monto cero');
+  assert.equal(leerQr('petgo-sim://pago/s-1?monto=-50&nonce=x'), null, 'monto negativo');
+  assert.equal(leerQr('petgo-sim://otra/s-1?monto=50&nonce=x'), null, 'otra acción');
+});
+
+prueba('el testigo del cobro es de un solo uso y no se adivina', () => {
+  const a = nonceCobro();
+  const b = nonceCobro();
+
+  assert.notEqual(a, b, 'dos cobros no comparten testigo');
+  assert.match(a, /^[0-9a-f]{32}$/, '128 bits en hexadecimal');
+
+  assert.ok(coincideNonce(a, a));
+  assert.ok(coincideNonce(a, ` ${a} `), 'un espacio al pegar no invalida');
+  assert.ok(!coincideNonce(a, b));
+  assert.ok(!coincideNonce(null, a), 'sin cobro abierto nada coincide');
+  assert.ok(!coincideNonce(a, ''), 'ni la cadena vacía');
+  assert.ok(!coincideNonce(a, a.slice(0, 10)), 'ni un prefijo');
+});
+
+prueba('sólo el escaneo prueba algo; el botón y el efectivo no', () => {
+  // Es la frontera que sostiene todo el capítulo: comprobado contra declarado.
+  assert.equal(comprobado(ViaPago.escaneo), true);
+  assert.equal(comprobado(ViaPago.boton), false, 'el respaldo sin cámara no prueba presencia');
+  assert.equal(comprobado(ViaPago.efectivo), false, 'el efectivo es una declaración');
+});
+
+prueba('se cobra al devolver el perro, no antes', () => {
+  // En efectivo se paga cuando el perro vuelve. La simulación no se inventa un
+  // momento distinto sólo porque sea digital: cobrar por adelantado sería otro
+  // producto, con depósitos y reembolsos.
+  assert.equal(cobroAbierto(cobrable()), true);
+  assert.equal(cobroAbierto(cobrable({ awaitingConfirmation: false })), false);
+  assert.equal(cobroAbierto(cobrable({ estado: EstadoServicio.aceptada })), false);
+  assert.equal(cobroAbierto(cobrable({ estado: EstadoServicio.enCamino })), false);
+  assert.equal(cobroAbierto(cobrable({ pagado: true })), false);
+});
+
+prueba('el cuidador cobra, porque es quien recibe el dinero', () => {
+  // PetGo no custodia fondos: el QR es del cuidador y el dinero va a su cuenta.
+  assert.doesNotThrow(() => exigirPuedeCobrar(cobrable(), CUIDADOR));
+
+  lanza(() => exigirPuedeCobrar(cobrable(), DUENO), 403, 'sólo el cuidador');
+  lanza(() => exigirPuedeCobrar(cobrable(), EXTRANO), 403, 'sólo el cuidador');
+  lanza(
+    () => exigirPuedeCobrar(cobrable({ metodoPago: MetodoPago.efectivo }), CUIDADOR),
+    409,
+    'en efectivo',
+  );
+  lanza(() => exigirPuedeCobrar(cobrable({ pagado: true }), CUIDADOR), 409, 'ya está pagado');
+  lanza(
+    () => exigirPuedeCobrar(cobrable({ awaitingConfirmation: false }), CUIDADOR),
+    409,
+    'registra la devolución',
+  );
+});
+
+prueba('el dueño paga, y la vía tiene que corresponder al método', () => {
+  assert.doesNotThrow(() => exigirPuedePagar(cobrable(), DUENO, ViaPago.escaneo));
+  assert.doesNotThrow(() => exigirPuedePagar(cobrable(), DUENO, ViaPago.boton));
+
+  lanza(() => exigirPuedePagar(cobrable(), CUIDADOR, ViaPago.escaneo), 403, 'sólo el dueño');
+
+  // Un registro que contradice a la solicitud es la clase de incoherencia que
+  // después nadie sabe leer.
+  lanza(() => exigirPuedePagar(cobrable(), DUENO, ViaPago.efectivo), 409, 'por QR');
+  lanza(
+    () => exigirPuedePagar(cobrable({ metodoPago: MetodoPago.efectivo }), DUENO, ViaPago.escaneo),
+    409,
+    'en efectivo',
+  );
+
+  const enEfectivo = cobrable({ metodoPago: MetodoPago.efectivo });
+  assert.doesNotThrow(() => exigirPuedePagar(enEfectivo, DUENO, ViaPago.efectivo));
+});
+
+prueba('el pago bloquea el cierre sólo cuando es por QR', () => {
+  // La asimetría es el punto: la app exige lo que puede comprobar. En efectivo
+  // el dinero cambia de manos fuera de la app, y bloquear por algo que no se
+  // puede verificar sólo dejaría servicios abiertos para siempre.
+  assert.equal(faltaPagarParaCerrar(cobrable()), true);
+  assert.equal(faltaPagarParaCerrar(cobrable({ pagado: true })), false);
+  assert.equal(
+    faltaPagarParaCerrar(cobrable({ metodoPago: MetodoPago.efectivo })),
+    false,
+    'el efectivo nunca bloquea',
+  );
+
+  lanza(() => exigirPagadoParaCerrar(cobrable()), 409, 'paga el QR');
+  assert.doesNotThrow(() => exigirPagadoParaCerrar(cobrable({ pagado: true })));
+  assert.doesNotThrow(() =>
+    exigirPagadoParaCerrar(cobrable({ metodoPago: MetodoPago.efectivo })),
+  );
 });
 
 console.log(`\n${ok} comprobaciones pasaron.\n`);
