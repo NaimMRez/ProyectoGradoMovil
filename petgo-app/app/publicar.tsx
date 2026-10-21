@@ -662,8 +662,12 @@ export default function Publicar() {
                 color={texto.suave}
                 style={{ marginTop: espacio.lg, lineHeight: 18 }}
               >
+                {/* Decía "el QR de su banco", del tiempo en que el cuidador
+                    abría su app bancaria porque PetGo no tenía cobro. Ahora el
+                    QR lo muestra la app, con el monto ya dentro — así nadie
+                    teclea la cifra ni se equivoca al teclearla. */}
                 {metodoPago === 'qr'
-                  ? 'Al terminar el paseo, el cuidador te mostrará el QR de su banco para que lo escanees.'
+                  ? 'Al terminar el paseo, el cuidador te muestra su QR en PetGo con el monto ya puesto, y tú lo escaneas.'
                   : 'Le entregas el monto al cuidador al terminar el paseo.'}
               </Texto>
             </View>

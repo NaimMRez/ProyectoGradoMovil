@@ -352,9 +352,14 @@ export default function RegistrarDevolucion() {
             >
               <Icono nombre="handshake" tamano={20} color={verde.texto} />
               <Texto variante="meta" color={texto.secundario} style={{ flex: 1, lineHeight: 18 }}>
+                {/* Decía "mándale tu QR por el chat", y eso era cierto
+                    cuando PetGo no tenía cobro propio: el cuidador abría su app
+                    bancaria. Ahora la app le da el QR al registrar la
+                    devolución, así que el consejo viejo mandaba al usuario por
+                    un camino que ya no es el de la app. */}
                 {solicitud.metodoPago === 'qr'
-                  ? `Cobra ${solicitud.pagoEtiqueta} por QR. Si el dueño no está, mándale tu QR por el chat.`
-                  : `Cobra ${solicitud.pagoEtiqueta} en efectivo. Si el dueño no está, acuérdalo con él por el chat.`}
+                  ? `Cobra ${solicitud.pagoEtiqueta} por QR. Al registrar la devolución te aparece tu QR para que el dueño lo escanee.`
+                  : `Cobra ${solicitud.pagoEtiqueta} en efectivo. El dueño lo anota desde su teléfono cuando te pague.`}
               </Texto>
             </View>
           </>

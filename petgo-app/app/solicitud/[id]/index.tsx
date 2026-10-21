@@ -206,8 +206,13 @@ export default function DetalleSolicitud() {
                 arriba —donde el cuidador decide si se ofrece— sin ocupar un
                 hueco nuevo. Para alguien sin cuenta bancaria es tan decisivo
                 como el monto. */}
+            {/* Y pasa a decir "Pagado" en cuanto se cobró. Antes de pagar, la
+                forma de pago es el dato que decide —un cuidador sin cuenta
+                bancaria no se ofrece a un paseo por QR—; después, lo que
+                importa es que está saldado, y seguir rotulando "QR" dejaba el
+                recuadro del dinero sin decir lo único que había cambiado. */}
             <EstadisticaHeroe
-              etiqueta={solicitud.metodoPagoEtiqueta}
+              etiqueta={solicitud.cobro.pagado ? 'Pagado' : solicitud.metodoPagoEtiqueta}
               valor={solicitud.pagoEtiqueta}
             />
             <EstadisticaHeroe etiqueta="Duración" valor={solicitud.duracionEtiqueta} />
