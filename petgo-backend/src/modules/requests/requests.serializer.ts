@@ -3,12 +3,14 @@ import {
   MetodoPago,
   ReceptorDevolucion,
   Rol,
+  ViaPago,
 } from '../../generated/prisma/enums.js';
 import {
   codigoAgotado,
   entregaPendiente,
   puedeVerAutorizado,
 } from '../../domain/status.js';
+import { cobroAbierto, comprobado, faltaPagarParaCerrar } from '../../domain/pago.js';
 import { serializarUsuario } from '../auth/auth.routes.js';
 import { diaRelativo, faltaPara, fechaHora, hora } from '../../lib/fechas.js';
 import {
@@ -51,6 +53,47 @@ export const ETIQUETA_ESTADO: Record<EstadoServicio, string> = {
   cancelada: 'Cancelada',
   vencida: 'Vencida',
 };
+
+/**
+ * Cómo se lee cada vía de pago.
+ *
+ * Los tres textos dicen **lo que el registro prueba**, no sólo cómo se hizo:
+ * "Pagado por QR" frente a "Declarado en efectivo" es la diferencia entre algo
+ * que la app comprobó y algo que recogió de palabra, y esconderla detrás de un
+ * "Pagado" para los tres casos sería presentar como iguales cosas que no lo son.
+ */
+const ETIQUETA_VIA: Record<ViaPago, string> = {
+  escaneo: 'Pagado por QR',
+  boton: 'Pagado por QR, con el respaldo sin cámara',
+  efectivo: 'Declarado en efectivo',
+};
+
+/** Lo que las reglas del cobro necesitan de una fila ya cargada. */
+function paraCobro(fila: {
+  estado: EstadoServicio;
+  awaitingConfirmation: boolean;
+  duenoId: string;
+  cuidadorId: string | null;
+  intentosEntrega: number;
+  metodoPago: MetodoPago;
+  pagoBs: number;
+  pago: { id: string } | null;
+}) {
+  return {
+    estado: fila.estado,
+    awaitingConfirmation: fila.awaitingConfirmation,
+    duenoId: fila.duenoId,
+    cuidadorId: fila.cuidadorId,
+    intentosEntrega: fila.intentosEntrega,
+    metodoPago: fila.metodoPago,
+    pagoBs: fila.pagoBs,
+    // El serializador no necesita el testigo: sólo decide botones, y para eso
+    // basta saber si hay cobro abierto. Pedirlo obligaría a traerlo en todas
+    // las consultas que serializan una solicitud.
+    cobroNonce: null,
+    pagado: fila.pago !== null,
+  };
+}
 
 // ── Timeline ────────────────────────────────────────────────────────────────
 
@@ -212,6 +255,13 @@ export type SolicitudFila = {
   duracionMin: number;
   pagoBs: number;
   metodoPago: MetodoPago;
+  /**
+   * El pago, cuando ya se registró. Nulo mientras no haya ninguno.
+   *
+   * Es la relación `Pago?`, no una bandera: así "¿está pagado?" tiene una sola
+   * respuesta posible, la de si existe la fila.
+   */
+  pago: { id: string; via: ViaPago; pagadoEn: Date } | null;
   autorizadoNombre: string | null;
   autorizadoTelefono: string | null;
   autorizadoRelacion: string | null;
@@ -400,6 +450,58 @@ export function serializarSolicitud(fila: SolicitudFila, opciones: OpcionesSolic
       : null,
     /** "Efectivo" · "QR". */
     metodoPagoEtiqueta: etiquetaMetodoPago(fila.metodoPago),
+
+    /**
+     * El cobro del servicio. **Simulado**, y el bloque lo dice.
+     *
+     * Va como bloque y no como campos sueltos por lo mismo que `entrega`: sólo
+     * tienen sentido juntos, y que exista ya dice que hay algo que cobrar o
+     * algo cobrado.
+     *
+     * Los dos booleanos de permiso se deciden aquí y no en la app, igual que
+     * todo lo demás: la app pinta el botón que recibe. Así la regla de cuándo
+     * se puede cobrar vive en un sitio, y cambiarla no obliga a publicar una
+     * versión nueva en la tienda.
+     */
+    cobro: {
+      metodo: fila.metodoPago,
+      montoEtiqueta: bolivianos(fila.pagoBs),
+
+      pagado: fila.pago !== null,
+
+      /**
+       * Si lo que hay registrado **prueba** el pago o sólo lo declara.
+       *
+       * Nulo mientras no haya pago. Es la frontera que sostiene todo esto: el
+       * escaneo prueba que los dos estaban ahí, el botón es el respaldo de
+       * cuando no hay cámara, y el efectivo es palabra del dueño.
+       */
+      comprobado: fila.pago ? comprobado(fila.pago.via) : null,
+
+      /** "Pagado por QR" · "Pagado con el respaldo" · "Declarado en efectivo". */
+      viaEtiqueta: fila.pago ? ETIQUETA_VIA[fila.pago.via] : null,
+
+      pagadoEnEtiqueta: fila.pago ? fechaHora(fila.pago.pagadoEn, ahora) : null,
+
+      /**
+       * Siempre verdadero mientras esto sea una simulación, y va en la
+       * respuesta a propósito: la pantalla lo necesita para poner su
+       * distintivo, y así el aviso no depende de que alguien se acuerde de
+       * escribirlo en cada sitio donde se muestre un pago.
+       */
+      simulado: true,
+
+      /** Al cuidador le toca mostrar su QR. */
+      puedeCobrar:
+        opciones.papel === Rol.cuidador && cobroAbierto(paraCobro(fila)) &&
+        fila.metodoPago === MetodoPago.qr,
+
+      /** Al dueño le toca pagar. */
+      puedePagar: opciones.papel === Rol.dueno && cobroAbierto(paraCobro(fila)),
+
+      /** Si el cierre del servicio está esperando este pago. */
+      bloqueaCierre: faltaPagarParaCerrar(paraCobro(fila)),
+    },
 
     notas: fila.notas,
     fotoUrl: mascotas[0]?.fotoUrl ?? null,

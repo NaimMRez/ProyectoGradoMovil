@@ -3,6 +3,7 @@ import {
   EstadoServicio,
   MetodoPago,
   ReceptorDevolucion,
+  ViaPago,
 } from '../../generated/prisma/enums.js';
 import { valorMetodoPago } from '../../lib/texto.js';
 import { finDelDia, inicioDelDia, proximosSieteDias } from '../../lib/fechas.js';
@@ -264,6 +265,29 @@ export const respuestaPropuestaSchema = z.object({
 });
 
 export type RespuestaPropuesta = z.infer<typeof respuestaPropuestaSchema>;
+
+/**
+ * El pago que registra el dueño.
+ *
+ * `via` dice cómo se disparó, y de ella depende qué más hace falta: con
+ * `escaneo` el testigo que viajaba en el QR, y sin él no se registra nada. El
+ * servicio es quien lo compara, porque es quien lo tiene guardado.
+ *
+ * El monto **no viaja**. Lo pone el servidor desde la solicitud, por lo mismo
+ * que el precio dejó de venir del cliente: mientras el importe lo mandara quien
+ * paga, nada impediría registrar un paseo de Bs 50 como pagado con Bs 1.
+ */
+export const pagoSchema = z.object({
+  via: z.enum(ViaPago),
+  /** El hexadecimal que venía en el QR. Sobra en las otras dos vías. */
+  nonce: z
+    .string()
+    .trim()
+    .regex(/^[0-9a-f]{32}$/, 'Ese QR no es de PetGo')
+    .optional(),
+});
+
+export type DatosPago = z.infer<typeof pagoSchema>;
 
 export const idSolicitudSchema = z.object({ id: z.uuid() });
 

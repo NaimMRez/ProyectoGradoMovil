@@ -9,10 +9,12 @@ import {
   filtrosCercanasSchema,
   idSolicitudSchema,
   listaSolicitudesSchema,
+  pagoSchema,
   respuestaPropuestaSchema,
   type CodigoEntrega,
   type DatosDevolucionEntrada,
   type CrearSolicitud,
+  type DatosPago,
   type FiltroLista,
   type FiltrosCercanas,
   type RespuestaPropuesta,
@@ -154,6 +156,34 @@ rutasSolicitudes.post(
     const { usuarioId } = sesionDe(req);
     const respuesta = req.body as RespuestaPropuesta;
     res.json(await servicio.responderPropuesta(paramDe(req, 'id'), usuarioId, respuesta));
+  }),
+);
+
+/**
+ * El cobro simulado por QR: el cuidador abre y recibe su carga.
+ *
+ * Devuelve un `petgo-sim://…` con el monto dentro, que ninguna app bancaria
+ * sabe interpretar. Es la garantía estructural de que nadie confunda esto con
+ * un cobro real.
+ */
+rutasSolicitudes.post(
+  '/:id/charge',
+  validar(idSolicitudSchema, 'params'),
+  asincrono(async (req, res) => {
+    const { usuarioId } = sesionDe(req);
+    res.json(await servicio.abrirCobro(paramDe(req, 'id'), usuarioId));
+  }),
+);
+
+/** Y el dueño registra el pago, por escaneo, por el respaldo o en efectivo. */
+rutasSolicitudes.post(
+  '/:id/payment',
+  validar(idSolicitudSchema, 'params'),
+  validar(pagoSchema, 'body'),
+  asincrono(async (req, res) => {
+    const { usuarioId } = sesionDe(req);
+    const datos = req.body as DatosPago;
+    res.json(await servicio.registrarPago(paramDe(req, 'id'), usuarioId, datos));
   }),
 );
 

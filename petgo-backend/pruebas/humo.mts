@@ -198,6 +198,16 @@ type Solicitud = {
   hitos: { clave: string; etiqueta: string; fase: string; detalle: string }[];
   /** Quién lo toma, cuando ya hay alguien. */
   cuidador: { id: string; primerNombre: string } | null;
+  /** El cobro del servicio. Simulado, y el bloque lo dice. */
+  cobro: {
+    pagado: boolean;
+    comprobado: boolean | null;
+    viaEtiqueta: string | null;
+    simulado: boolean;
+    puedeCobrar: boolean;
+    puedePagar: boolean;
+    bloqueaCierre: boolean;
+  };
   /** El traspaso del perro. `null` cuando no hay ninguno pendiente. */
   entrega: {
     codigo: string | null;
@@ -286,6 +296,15 @@ async function correr() {
     fechaHora,
     duracionMin,
     pagoBs: 40,
+    // `metodoPago: 'QR'` y no el efectivo por defecto: el cobro por QR es el
+    // único camino de pago que la app puede comprobar, así que es el que tiene
+    // que recorrerse de punta a punta aquí. El de efectivo —una declaración
+    // del dueño— no tiene nada que una prueba de integración pueda verificar
+    // más allá de lo que ya fija `reglas.mts`.
+    //
+    // Se manda la etiqueta y no el valor del enum, igual que lo haría la app:
+    // el servidor traduce.
+    metodoPago: 'QR',
     direccion: 'Av. América #1204, Sarco',
     zona: 'Sarco',
     lat: -17.383,
@@ -813,6 +832,96 @@ async function correr() {
   assert.equal(devuelto.cuerpo.datos.estado, 'proceso', 'la devolución no cierra el servicio');
   assert.equal(devuelto.cuerpo.datos.awaitingConfirmation, true);
   paso(`Diego registra la devolución con su foto: "${devuelto.cuerpo.toast}"`);
+
+  // ── 8f bis · El cobro simulado por QR ───────────────────────────────────
+  //
+  // **Es una simulación**, y lo que se comprueba aquí es justo eso: que la
+  // carga del QR no pueda confundirse con un cobro real, que el escaneo pruebe
+  // presencia, y que el registro quede marcado como simulado.
+  const cierreSinPagar = await pedir<Error_>('POST', `/requests/${nuestra}/confirm`, {
+    token: camila,
+  });
+  assert.equal(cierreSinPagar.estado, 409, JSON.stringify(cierreSinPagar.cuerpo));
+  assert.equal(cierreSinPagar.cuerpo.clave, 'faltaPagar');
+  paso(`sin pagar el QR no se cierra: "${cierreSinPagar.cuerpo.mensaje}"`);
+
+  const cobroAjeno = await pedir<Error_>('POST', `/requests/${nuestra}/charge`, {
+    token: camila,
+  });
+  assert.equal(cobroAjeno.estado, 403, 'el dueño no cobra: el dinero es del cuidador');
+  paso('el cobro lo abre el cuidador, que es quien recibe el dinero');
+
+  const cobro = await pedir<{ carga: string; montoEtiqueta: string }>(
+    'POST',
+    `/requests/${nuestra}/charge`,
+    { token: diego },
+  );
+  assert.equal(cobro.estado, 200, JSON.stringify(cobro.cuerpo));
+
+  // La garantía estructural de que esto no es un cobro real: el esquema no es
+  // EMVCo ni el del BCB, así que ninguna app bancaria sabe qué hacer con él.
+  assert.match(cobro.cuerpo.carga, /^petgo-sim:\/\/pago\//, 'el QR tiene que decir que es simulado');
+  assert.ok(!cobro.cuerpo.carga.startsWith('0002'), 'no puede parecerse a un payload EMVCo');
+  // Y lleva el monto dentro, que es la razón de ser de un QR dinámico.
+  assert.match(cobro.cuerpo.carga, /[?&]monto=\d+/);
+  paso(`Diego abre el cobro de ${cobro.cuerpo.montoEtiqueta}: ${cobro.cuerpo.carga.slice(0, 34)}…`);
+
+  const reabierto = await pedir<{ carga: string }>('POST', `/requests/${nuestra}/charge`, {
+    token: diego,
+  });
+  assert.equal(reabierto.cuerpo.carga, cobro.cuerpo.carga);
+  paso('reabrirlo no cambia el testigo: el QR en pantalla sigue valiendo');
+
+  const nonceFalso = await pedir<Error_>('POST', `/requests/${nuestra}/payment`, {
+    token: camila,
+    cuerpo: { via: 'escaneo', nonce: 'f'.repeat(32) },
+  });
+  assert.equal(nonceFalso.estado, 409, JSON.stringify(nonceFalso.cuerpo));
+  assert.equal(nonceFalso.cuerpo.clave, 'qrInvalido');
+  paso('un testigo inventado no registra nada: el escaneo prueba presencia');
+
+  const enEfectivo = await pedir<Error_>('POST', `/requests/${nuestra}/payment`, {
+    token: camila,
+    cuerpo: { via: 'efectivo' },
+  });
+  assert.equal(enEfectivo.estado, 409);
+  assert.equal(enEfectivo.cuerpo.clave, 'pagoPorQr');
+  paso('la vía tiene que corresponder al método acordado');
+
+  const nonce = new URL(cobro.cuerpo.carga).searchParams.get('nonce');
+  assert.ok(nonce, 'la carga llegó sin testigo');
+
+  const pagado = await pedir<{ datos: Solicitud; toast: string }>(
+    'POST',
+    `/requests/${nuestra}/payment`,
+    { token: camila, cuerpo: { via: 'escaneo', nonce } },
+  );
+  assert.equal(pagado.estado, 200, JSON.stringify(pagado.cuerpo));
+  assert.equal(pagado.cuerpo.datos.cobro.pagado, true);
+  assert.equal(pagado.cuerpo.datos.cobro.comprobado, true, 'un escaneo sí prueba');
+  assert.equal(pagado.cuerpo.datos.cobro.simulado, true, 'y sigue siendo simulado');
+  assert.equal(pagado.cuerpo.datos.cobro.bloqueaCierre, false);
+  paso(`Camila paga escaneando: "${pagado.cuerpo.toast}"`);
+
+  const dobleP = await pedir<Error_>('POST', `/requests/${nuestra}/payment`, {
+    token: camila,
+    cuerpo: { via: 'escaneo', nonce },
+  });
+  assert.equal(dobleP.estado, 409);
+  assert.equal(dobleP.cuerpo.clave, 'yaPagado');
+  paso('el testigo muere al usarse: no se puede pagar dos veces');
+
+  const avisoPago = await pedir<{ tipo: string; cuerpo: string; solicitudId: string | null }[]>(
+    'GET',
+    '/notifications',
+    { token: diego },
+  );
+  const elPago = avisoPago.cuerpo.find((n) => n.tipo === 'pago' && n.solicitudId === nuestra);
+  assert.ok(elPago, 'al cuidador no le llegó el aviso del pago');
+  // **Al cuidador se le dice que es simulado.** Es el único que esperaría el
+  // dinero de verdad, así que es a quien la app no puede dejar con la duda.
+  assert.match(elPago.cuerpo, /simulado/i);
+  paso('y al cuidador se le avisa, diciéndole que el pago es simulado');
 
   // ── 8g · LA REGLA · el cuidador no cierra, el dueño sí ──────────────────
   const intento = await pedir<Error_>('POST', `/requests/${nuestra}/advance`, { token: diego });

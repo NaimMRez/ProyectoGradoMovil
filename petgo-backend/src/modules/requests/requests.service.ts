@@ -2,7 +2,9 @@ import {
   EstadoServicio,
   ReceptorDevolucion,
   Rol,
+  MetodoPago,
   TipoNotificacion,
+  ViaPago,
 } from '../../generated/prisma/enums.js';
 import { prisma } from '../../lib/prisma.js';
 import {
@@ -11,8 +13,24 @@ import {
   errorProhibido,
   errorRegla,
 } from '../../lib/errores.js';
-import { codigoSolicitud, concuerda, primerNombre, unirNombres } from '../../lib/texto.js';
+import {
+  bolivianos,
+  codigoSolicitud,
+  concuerda,
+  primerNombre,
+  unirNombres,
+} from '../../lib/texto.js';
 import { calcularPago } from '../../domain/tarifa.js';
+import {
+  cargaQr,
+  coincideNonce,
+  comprobado,
+  exigirPagadoParaCerrar,
+  exigirPuedeCobrar,
+  exigirPuedePagar,
+  nonceCobro,
+  type SolicitudParaCobro,
+} from '../../domain/pago.js';
 import { huecoDisponible } from '../carers/carers.service.js';
 import { coincideCodigo, codigoEntrega } from '../../lib/codigos.js';
 import {
@@ -829,6 +847,12 @@ export async function confirmarFinalizacion(
 
   exigirPuedeConfirmar(previa, usuarioId);
 
+  // El pago bloquea el cierre **sólo cuando se acordó por QR**. La app exige
+  // lo que puede comprobar: en efectivo el dinero cambia de manos fuera de
+  // ella, y bloquear por algo no verificable dejaría servicios abiertos para
+  // siempre.
+  exigirPagadoParaCerrar(paraCobro(previa));
+
   const actualizada = await prisma.$transaction(async (tx) => {
     const solicitud = await tx.solicitud.update({
       where: { id },
@@ -874,6 +898,175 @@ export async function confirmarFinalizacion(
 }
 
 /** Ambas partes pueden cancelar antes de un estado terminal. */
+/**
+ * Adapta lo que trae el repositorio a lo que piden las reglas del cobro.
+ *
+ * `pagado` se deriva de si existe la fila y no de una columna: una bandera en
+ * `requests` podría quedarse en falso con un pago registrado, y entonces habría
+ * dos respuestas a "¿está pagado?".
+ */
+function paraCobro(fila: {
+  estado: EstadoServicio;
+  awaitingConfirmation: boolean;
+  duenoId: string;
+  cuidadorId: string | null;
+  intentosEntrega: number;
+  metodoPago: MetodoPago;
+  pagoBs: number;
+  cobroNonce: string | null;
+  pago: { id: string } | null;
+}): SolicitudParaCobro {
+  return {
+    estado: fila.estado,
+    awaitingConfirmation: fila.awaitingConfirmation,
+    duenoId: fila.duenoId,
+    cuidadorId: fila.cuidadorId,
+    intentosEntrega: fila.intentosEntrega,
+    metodoPago: fila.metodoPago,
+    pagoBs: fila.pagoBs,
+    cobroNonce: fila.cobroNonce,
+    pagado: fila.pago !== null,
+  };
+}
+
+/**
+ * `POST /api/requests/:id/charge` — el cuidador abre el cobro y recibe su QR.
+ *
+ * **Lo que devuelve es una carga simulada**, un `petgo-sim://…` que ninguna app
+ * bancaria sabe interpretar. El monto va dentro, que es la razón de ser de un
+ * QR dinámico: nadie teclea la cifra, así que nadie la teclea mal.
+ *
+ * El testigo se reaprovecha si ya había uno abierto, en vez de acuñar otro en
+ * cada llamada. Si rotara, el cuidador que vuelve a abrir la pantalla
+ * invalidaría el QR que el dueño tiene en ese momento delante de la cámara —y
+ * el fallo se vería como "el escaneo no funciona", sin pista de por qué.
+ */
+export async function abrirCobro(
+  id: string,
+  usuarioId: string,
+): Promise<{ carga: string; monto: number; montoEtiqueta: string }> {
+  const previa = await buscarParaReglas(id);
+  if (!previa) throw errorNoEncontrado('No encontramos esta solicitud');
+
+  const cobro = paraCobro(previa);
+  exigirPuedeCobrar(cobro, usuarioId);
+
+  const nonce = previa.cobroNonce ?? nonceCobro();
+
+  if (!previa.cobroNonce) {
+    await prisma.solicitud.update({ where: { id }, data: { cobroNonce: nonce } });
+  }
+
+  return {
+    carga: cargaQr({ solicitudId: id, monto: previa.pagoBs, nonce }),
+    monto: previa.pagoBs,
+    montoEtiqueta: bolivianos(previa.pagoBs),
+  };
+}
+
+/**
+ * `POST /api/requests/:id/payment` — el dueño registra el pago.
+ *
+ * Tres vías, y no prueban lo mismo. `escaneo` exige el testigo que viajaba en
+ * el QR, y es la única que prueba que los dos estaban ahí. `boton` es el
+ * respaldo para cuando no hay cámara —los simuladores de iOS no tienen— y
+ * `efectivo` es una declaración del dueño que la app no puede verificar.
+ *
+ * La diferencia **se guarda** en la fila, en `via`, en vez de perderse al
+ * registrar: es la frontera entre lo comprobado y lo declarado, y es lo que el
+ * documento del proyecto tiene que poder enseñar.
+ */
+export async function registrarPago(
+  id: string,
+  usuarioId: string,
+  datos: { via: ViaPago; nonce?: string },
+): Promise<Resultado<SolicitudSerializada>> {
+  const previa = await buscarParaReglas(id);
+  if (!previa) throw errorNoEncontrado('No encontramos esta solicitud');
+
+  const cobro = paraCobro(previa);
+  exigirPuedePagar(cobro, usuarioId, datos.via);
+
+  // El escaneo sólo vale con el testigo correcto. Sin esta comprobación el
+  // escaneo sería un botón con más pasos, y la prueba de presencia, adorno.
+  if (datos.via === ViaPago.escaneo) {
+    if (!previa.cobroNonce) {
+      throw errorConflicto(
+        'El cuidador todavía no abrió el cobro. Pídele que muestre su QR.',
+        'cobroVencido',
+      );
+    }
+
+    if (!coincideNonce(previa.cobroNonce, datos.nonce ?? '')) {
+      throw errorConflicto(
+        'Ese QR no es el de este paseo. Pídele al cuidador que lo muestre otra vez.',
+        'qrInvalido',
+      );
+    }
+  }
+
+  const actualizada = await prisma.$transaction(async (tx) => {
+    await tx.pago.create({
+      data: {
+        solicitudId: id,
+        // El monto y el método se copian de la solicitud: un pago es un hecho
+        // de un momento, y si la tarifa cambiara después, el registro tiene que
+        // seguir diciendo lo que se pagó.
+        monto: previa.pagoBs,
+        metodo: previa.metodoPago,
+        via: datos.via,
+        registradoPor: usuarioId,
+        // `simulado` se queda en su valor por defecto. No se pasa a propósito:
+        // no hay forma de escribir `false` desde aquí.
+      },
+    });
+
+    // El testigo muere al usarse, igual que el código de entrega. Un QR que
+    // siguiera valiendo después de pagado permitiría registrar el mismo cobro
+    // dos veces — y el índice único lo impediría, pero con un error de base en
+    // vez de uno que diga lo que pasó.
+    const solicitud = await tx.solicitud.update({
+      where: { id },
+      data: { cobroNonce: null },
+      include: INCLUIR_SOLICITUD,
+    });
+
+    const nombres = unirNombres(solicitud.mascotas.map((p) => p.mascota.nombre));
+
+    if (solicitud.cuidadorId) {
+      await tx.notificacion.create({
+        data: {
+          usuarioId: solicitud.cuidadorId,
+          tipo: TipoNotificacion.pago,
+          titulo: `${primerNombre(solicitud.dueno.nombre)} pagó el paseo de ${nombres}`,
+          cuerpo:
+            `Solicitud ${codigoSolicitud(solicitud.codigo)} · ${bolivianos(previa.pagoBs)} ` +
+            `${comprobado(datos.via) ? 'por QR' : 'en efectivo'}. ` +
+            'Es un pago simulado: no se movió dinero.',
+          solicitudId: id,
+        },
+      });
+    }
+
+    return solicitud;
+  });
+
+  emitirA([actualizada.duenoId, actualizada.cuidadorId], {
+    tipo: 'solicitud',
+    solicitudId: id,
+  });
+  if (actualizada.cuidadorId) {
+    emitirA([actualizada.cuidadorId], { tipo: 'notificacion' });
+  }
+
+  return {
+    datos: serializarSolicitud(actualizada, { papel: Rol.dueno }),
+    toast: comprobado(datos.via)
+      ? `Pago simulado de ${bolivianos(previa.pagoBs)} registrado`
+      : `Anotamos que pagaste ${bolivianos(previa.pagoBs)} en efectivo`,
+  };
+}
+
 export async function cancelar(
   id: string,
   usuarioId: string,

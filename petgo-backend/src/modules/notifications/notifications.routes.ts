@@ -31,6 +31,8 @@ const ACCION: Partial<Record<TipoNotificacion, string>> = {
   // El rechazo también, porque el dueño se quedó sin paseo y la salida está en
   // el detalle: los otros huecos de ese mismo cuidador.
   rechazada: 'Ver',
+  // El aviso de pago no lleva botón: al cuidador no le toca hacer nada, sólo
+  // enterarse. Un botón sugeriría un paso que no existe.
 };
 
 type FilaNotificacion = {

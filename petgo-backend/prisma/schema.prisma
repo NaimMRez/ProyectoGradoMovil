@@ -150,6 +150,12 @@ enum TipoNotificacion {
   /// queda bloqueado para los demás.
   propuesta
 
+  /// **Al cuidador**: el dueño registró el pago del servicio.
+  ///
+  /// Lleva en el cuerpo que es un pago simulado, porque el cuidador es quien
+  /// esperaría el dinero de verdad y la app no puede dejarle esa duda abierta.
+  pago
+
   /// **Al dueño**: el cuidador al que le pidió el paseo no pudo tomarlo.
   ///
   /// La solicitud queda `cancelada` conservando su `cuidadorId`, así que su

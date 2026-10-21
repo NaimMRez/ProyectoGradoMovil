@@ -32,6 +32,10 @@ export const INCLUIR_SOLICITUD = {
     },
   },
   cuidador: { select: CAMPOS_PUBLICOS },
+  // El pago del servicio, cuando ya se registró. Es `Pago?`, así que viene
+  // nulo mientras no haya ninguno — que es lo que la app necesita saber para
+  // decidir si ofrece cobrar o pagar.
+  pago: true,
 } satisfies Prisma.SolicitudInclude;
 
 /**
@@ -179,6 +183,13 @@ export function buscarParaReglas(id: string) {
       // de los dos, y el servicio compara el código sin volver a consultar.
       codigoEntrega: true,
       intentosEntrega: true,
+      // El cobro: las reglas del pago dependen del método acordado, del monto,
+      // del testigo abierto y de si ya hay pago. Se traen aquí para que el
+      // servicio no tenga que consultar dos veces.
+      metodoPago: true,
+      pagoBs: true,
+      cobroNonce: true,
+      pago: { select: { id: true } },
     },
   });
 }
