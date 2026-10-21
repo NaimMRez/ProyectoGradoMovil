@@ -149,9 +149,17 @@ const basura: {
   fotos: string[];
   /** El contador de Diego antes de que esta corrida lo tocara. */
   paseosDeDiego: number | null;
-  /** Si esta corrida le escribió un horario a Diego, para borrarlo al salir. */
-  horarioDeDiego: boolean;
-} = { solicitudes: [], correos: [], fotos: [], paseosDeDiego: null, horarioDeDiego: false };
+  /**
+   * El horario que Diego tenía antes de que esta corrida lo pisara.
+   *
+   * Se guarda entero y no un "sí lo toqué", porque el desmontaje tiene que
+   * **devolverlo** y no borrarlo: el seed le siembra diez tramos —lunes a
+   * viernes, partidos— y borrarlos dejaba al cuidador sin horario para las
+   * pruebas manuales. Pasó: una corrida de esta prueba se llevaba por delante
+   * la mitad de los datos de la demostración.
+   */
+  horarioDeDiego: { diaSemana: number; desdeMin: number; hastaMin: number }[] | null;
+} = { solicitudes: [], correos: [], fotos: [], paseosDeDiego: null, horarioDeDiego: null };
 
 type Respuesta<T> = { estado: number; cuerpo: T };
 
@@ -991,14 +999,51 @@ async function correr() {
   // concreto, dentro de su horario, y el cuidador responde. No repite el flujo
   // de arriba —de `aceptada` en adelante es el mismo y ya está cubierto— sino
   // justo lo que esta puerta añade.
+  /**
+   * El día que se va a buscar: **pasado mañana**, y su día de la semana sale de
+   * ahí en vez de estar clavado.
+   *
+   * Estuvo clavado en el martes, y eso la hacía fallar según el día y la hora en
+   * que se corriera. El martes del horizonte de siete días puede ser **hoy**, y
+   * entonces dos cosas la rompían: la propuesta que el seed deja para mañana
+   * caía justo ahí, y el recorte del pasado se comía la franja de la mañana en
+   * cuanto pasaba el mediodía. Una prueba que pasa por la mañana y falla por la
+   * tarde es peor que ninguna.
+   *
+   * Pasado mañana evita las dos cosas: nunca es hoy, así que el día entero está
+   * por delante, y el seed no compromete a Diego ahí.
+   */
+  const hoyLocal = new Date();
+  const diaBuscado = new Date(
+    hoyLocal.getFullYear(),
+    hoyLocal.getMonth(),
+    hoyLocal.getDate() + 2,
+  );
+  const diaSemanaBuscado = diaBuscado.getDay();
+
+  // Se guarda el horario que tenía **antes** de pisarlo, para devolverlo al
+  // final. El `PATCH` reemplaza la semana entera, así que sin esta foto la
+  // prueba dejaría a Diego sin los tramos del seed.
+  const horarioPrevio = await pedir<{
+    dias: { diaSemana: number; tramos: { desdeMin: number; hastaMin: number }[] }[];
+  }>('GET', '/schedule', { token: diego });
+  assert.equal(horarioPrevio.estado, 200, JSON.stringify(horarioPrevio.cuerpo));
+
+  basura.horarioDeDiego = horarioPrevio.cuerpo.dias.flatMap((d) =>
+    d.tramos.map((tr) => ({
+      diaSemana: d.diaSemana,
+      desdeMin: tr.desdeMin,
+      hastaMin: tr.hastaMin,
+    })),
+  );
+
   const semana = await pedir<{ datos: { totalEtiqueta: string } }>('PATCH', '/schedule', {
     token: diego,
-    // 2 = martes. Un solo día, para que el buscador tenga una respuesta que se
-    // pueda comprobar sin depender de qué día se corra la prueba.
-    cuerpo: { dias: [{ diaSemana: 2, tramos: [{ desdeMin: 540, hastaMin: 1080 }] }] },
+    cuerpo: {
+      dias: [{ diaSemana: diaSemanaBuscado, tramos: [{ desdeMin: 540, hastaMin: 1080 }] }],
+    },
   });
   assert.equal(semana.estado, 200, JSON.stringify(semana.cuerpo));
-  basura.horarioDeDiego = true;
   paso(`Diego declara su horario: ${semana.cuerpo.datos.totalEtiqueta}`);
 
   const comoDueno = await pedir<Error_>('GET', '/schedule', { token: camila });
@@ -1013,21 +1058,18 @@ async function correr() {
   assert.match(malTramo.cuerpo.mensaje, /30 minutos/);
   paso(`un tramo más corto que el paseo más corto se rechaza: "${malTramo.cuerpo.mensaje}"`);
 
-  // El martes del horizonte, en calendario boliviano. La fecha se arma a mano y
-  // no con `toISOString()`: aquél da el día en UTC, que de noche es el
-  // siguiente, y el buscador recibiría otro día del que se quiso pedir.
-  const hoyLocal = new Date();
-  const martes = new Date(hoyLocal.getFullYear(), hoyLocal.getMonth(), hoyLocal.getDate());
-  while (martes.getDay() !== 2) martes.setDate(martes.getDate() + 1);
-  const fechaMartes =
-    `${martes.getFullYear()}-${String(martes.getMonth() + 1).padStart(2, '0')}` +
-    `-${String(martes.getDate()).padStart(2, '0')}`;
+  // La fecha se arma con los campos locales y no con `toISOString()`: aquél da
+  // el día en UTC, que de noche ya es el siguiente, y el buscador recibiría otro
+  // día del que se quiso pedir.
+  const fechaBuscada =
+    `${diaBuscado.getFullYear()}-${String(diaBuscado.getMonth() + 1).padStart(2, '0')}` +
+    `-${String(diaBuscado.getDate()).padStart(2, '0')}`;
 
   type Hueco = { desde: string; rangoEtiqueta: string; largoEtiqueta: string };
   const encontrados = await pedir<{
     cuidadores: { id: string; primerNombre: string; huecos: Hueco[] }[];
     busquedaEtiqueta: string;
-  }>('GET', `/carers/search?fecha=${fechaMartes}&franja=mañana&duracionMin=60`, {
+  }>('GET', `/carers/search?fecha=${fechaBuscada}&franja=mañana&duracionMin=60`, {
     token: camila,
   });
   assert.equal(encontrados.estado, 200, JSON.stringify(encontrados.cuerpo));
@@ -1042,14 +1084,20 @@ async function correr() {
       `${conHueco.primerNombre}: ${conHueco.huecos[0]!.rangoEtiqueta}`,
   );
 
-  // Ningún cuidador tiene el día entero libre a las 3 h si su horario es de
-  // 09:00 a 18:00 y la franja de mañana corta a las 12:00.
-  const nadie = await pedir<{ cuidadores: unknown[] }>(
+  // Fuera de su horario no aparece. La comprobación es **sobre Diego** y no
+  // sobre la lista entera: el seed le da horario de noche a Ana —hasta las
+  // 19:00— así que exigir una lista vacía era afirmar algo falso sobre otro
+  // cuidador. Pasó un tiempo por casualidad, hasta que el día buscado cambió.
+  const deNoche = await pedir<{ cuidadores: { id: string }[] }>(
     'GET',
-    `/carers/search?fecha=${fechaMartes}&franja=noche&duracionMin=60`,
+    `/carers/search?fecha=${fechaBuscada}&franja=noche&duracionMin=60`,
     { token: camila },
   );
-  assert.deepEqual(nadie.cuerpo.cuidadores, [], 'Diego no trabaja de noche');
+  assert.equal(deNoche.estado, 200, JSON.stringify(deNoche.cuerpo));
+  assert.ok(
+    !deNoche.cuerpo.cuidadores.some((c) => c.id === loginDiego.cuerpo.usuario.id),
+    'Diego salió de noche, y su horario acaba a las 18:00',
+  );
   paso('fuera de su horario no aparece');
 
   const pedirPaseo = (desde: string) =>
@@ -1153,7 +1201,7 @@ async function correr() {
   // ── 11b · Y el no, que es el caso que el tutor preguntó ─────────────────
   const tarde = await pedir<{ cuidadores: { id: string; huecos: Hueco[] }[] }>(
     'GET',
-    `/carers/search?fecha=${fechaMartes}&franja=tarde&duracionMin=60`,
+    `/carers/search?fecha=${fechaBuscada}&franja=tarde&duracionMin=60`,
     { token: camila },
   );
   const huecoTarde = tarde.cuerpo.cuidadores.find(
@@ -1254,16 +1302,24 @@ async function limpiar() {
       });
     }
 
-    // El horario que le escribió a Diego. No se restaura al valor anterior
-    // porque no había ninguno: el seed no siembra horarios, así que borrar es
-    // dejarlo como estaba.
-    if (basura.horarioDeDiego) {
+    // El horario de Diego, **devuelto** y no borrado. El seed le siembra diez
+    // tramos y la prueba los reemplaza por uno; borrarlos sin más lo dejaba sin
+    // horario, y con él se va la mitad de lo que hace falta para probar la
+    // reserva dirigida a mano.
+    if (basura.horarioDeDiego !== null) {
       const diego = await prisma.usuario.findUnique({
         where: { correo: 'diego.r@gmail.com' },
         select: { id: true },
       });
+
       if (diego) {
         await prisma.horarioCuidador.deleteMany({ where: { cuidadorId: diego.id } });
+
+        if (basura.horarioDeDiego.length > 0) {
+          await prisma.horarioCuidador.createMany({
+            data: basura.horarioDeDiego.map((h) => ({ cuidadorId: diego.id, ...h })),
+          });
+        }
       }
     }
 
@@ -1275,7 +1331,7 @@ async function limpiar() {
     console.log(
       `  · limpieza: ${basura.solicitudes.length} solicitudes, ` +
         `${basura.correos.length} cuenta(s), ${basura.fotos.length} foto(s), ` +
-        'y el contador de Diego de vuelta',
+        `y de vuelta el contador de Diego y sus ${basura.horarioDeDiego?.length ?? 0} tramos`,
     );
   } finally {
     await prisma.$disconnect();
