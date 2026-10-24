@@ -11,6 +11,7 @@ import { prisma } from '../src/lib/prisma.js';
 import { codigoEntrega } from '../src/lib/codigos.js';
 import { calcularPago } from '../src/domain/tarifa.js';
 import { primerNombre } from '../src/lib/texto.js';
+import { reputacionDe } from '../src/domain/reputacion.js';
 
 /**
  * Datos de demostración.
@@ -942,7 +943,12 @@ async function sembrar() {
 
   const reputacion = await prisma.usuario.findMany({
     where: { rol: Rol.cuidador },
-    select: { nombre: true, calificacionSuma: true, calificacionConteo: true },
+    select: {
+      nombre: true,
+      rol: true,
+      calificacionSuma: true,
+      calificacionConteo: true,
+    },
     orderBy: { nombre: 'asc' },
   });
 
@@ -964,11 +970,12 @@ Listo.
   Calificaciones
 ${reputacion
   .map((c) => {
-    const media =
-      c.calificacionConteo === 0
-        ? 'sin calificaciones'
-        : `${(c.calificacionSuma / c.calificacionConteo).toFixed(1).replace('.', ',')} de ${c.calificacionConteo}`;
-    return `    ${primerNombre(c.nombre).padEnd(11)} ${media}`;
+    // El resumen pasa por `reputacionDe` en vez de dividir a mano, y no es
+    // ceremonia: dividiendo salía "Ana 4,0 de 1", un promedio que la app no
+    // muestra. El seed estaría anunciando un número que la pantalla contradice,
+    // justo en la función cuyo argumento es que ese número no se publica.
+    const nota = reputacionDe(c)!;
+    return `    ${primerNombre(c.nombre).padEnd(11)} ${nota.resumenEtiqueta}`;
   })
   .join('\n')}
 
