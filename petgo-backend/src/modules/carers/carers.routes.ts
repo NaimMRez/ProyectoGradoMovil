@@ -12,6 +12,7 @@ import { consultaDe, paramDe, validar } from '../../middleware/validar.js';
 import { DURACION_MAX, DURACION_MIN, DURACION_PASO } from '../requests/requests.schemas.js';
 import {
   buscarCuidadores,
+  calificacionesDeCuidador,
   CAMPOS_CUIDADOR,
   DIAS_PROYECTADOS,
   huecosDeCuidador,
@@ -183,7 +184,7 @@ rutasCuidadores.get(
       throw errorNoEncontrado('No encontramos a este cuidador');
     }
 
-    const [horario, dias, origen] = await Promise.all([
+    const [horario, dias, origen, calificaciones] = await Promise.all([
       prisma.horarioCuidador.findMany({
         where: { cuidadorId: id },
         select: { diaSemana: true, desdeMin: true, hastaMin: true },
@@ -191,6 +192,10 @@ rutasCuidadores.get(
       }),
       huecosDeCuidador(id, duracionMin),
       origenDe(usuarioId),
+      // Los comentarios van en esta misma respuesta y no en una ruta aparte:
+      // el perfil es el único sitio donde se leen, y pedirlos por separado
+      // sería una segunda llamada para pintar la misma pantalla.
+      calificacionesDeCuidador(id),
     ]);
 
     const metros =
@@ -213,6 +218,18 @@ rutasCuidadores.get(
         };
       }),
       dias,
+
+      /**
+       * Lo que han escrito de él, lo más nuevo primero.
+       *
+       * Sólo las que llevan comentario: la nota y el total ya van en
+       * `cuidador.calificacion`, así que una lista de estrellas sin texto
+       * repetiría lo mismo en vertical.
+       */
+      calificaciones,
+      calificacionesVacioEtiqueta:
+        'Todavía nadie dejó un comentario sobre este cuidador',
+
       configurado: horario.length > 0,
       vacioEtiqueta:
         horario.length === 0

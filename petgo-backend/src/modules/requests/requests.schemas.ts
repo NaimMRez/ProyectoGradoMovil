@@ -5,6 +5,11 @@ import {
   ReceptorDevolucion,
   ViaPago,
 } from '../../generated/prisma/enums.js';
+import {
+  COMENTARIO_MAX,
+  ESTRELLAS_MAX,
+  ESTRELLAS_MIN,
+} from '../../domain/reputacion.js';
 import { valorMetodoPago } from '../../lib/texto.js';
 import { finDelDia, inicioDelDia, proximosSieteDias } from '../../lib/fechas.js';
 import { PATRON_ARCHIVO } from '../../lib/archivos.js';
@@ -288,6 +293,26 @@ export const pagoSchema = z.object({
 });
 
 export type DatosPago = z.infer<typeof pagoSchema>;
+
+/**
+ * La calificación del cuidador: estrellas obligatorias, comentario opcional.
+ *
+ * Los límites salen de `domain/reputacion.ts` en vez de estar escritos aquí, y
+ * no es ceremonia: el rango de la escala lo comprueban además un `CHECK` en la
+ * base y el componente de estrellas de la app. Tres sitios con el mismo número
+ * copiado a mano son tres sitios que acabarían divergiendo.
+ */
+export const calificacionSchema = z.object({
+  estrellas: z
+    .number()
+    .int('Las estrellas son un número entero')
+    .min(ESTRELLAS_MIN)
+    .max(ESTRELLAS_MAX, `La escala va de ${ESTRELLAS_MIN} a ${ESTRELLAS_MAX}`),
+
+  comentario: z.string().trim().max(COMENTARIO_MAX).optional(),
+});
+
+export type DatosCalificacion = z.infer<typeof calificacionSchema>;
 
 export const idSolicitudSchema = z.object({ id: z.uuid() });
 

@@ -582,6 +582,39 @@ export function useConfirmarFinalizacion() {
   });
 }
 
+/**
+ * El dueño califica al cuidador.
+ *
+ * Invalida lo mismo que cualquier otra mutación de la solicitud, **y además la
+ * ficha del cuidador**: su promedio acaba de cambiar, y si no se invalida, la
+ * pantalla de su perfil seguiría mostrando la nota de antes hasta que caducara
+ * la caché. Es el único sitio de la app donde una acción sobre una solicitud
+ * mueve datos de un usuario.
+ */
+export function useCalificar(solicitudId: string | undefined) {
+  const invalidar = useInvalidarSolicitud();
+  const cliente = useQueryClient();
+  const { mostrar } = useToast();
+
+  return useMutation({
+    mutationFn: ({ estrellas, comentario }: { estrellas: number; comentario?: string }) =>
+      api.calificar(solicitudId!, estrellas, comentario),
+    onSuccess: ({ toast }) => {
+      invalidar(solicitudId);
+      // Sin duración en la clave: la nota es la misma para cualquier duración
+      // buscada, así que se tiran todas las variantes de la ficha.
+      void cliente.invalidateQueries({ queryKey: ['cuidador'] });
+      void cliente.invalidateQueries({ queryKey: ['cuidadores'] });
+      mostrar(toast);
+    },
+    onError: (error) => {
+      mostrar(error instanceof ErrorApi ? error.message : 'No pudimos guardar tu calificación', {
+        tono: 'aviso',
+      });
+    },
+  });
+}
+
 export function useCancelarSolicitud() {
   const invalidar = useInvalidarSolicitud();
   const { mostrar } = useToast();

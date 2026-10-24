@@ -12,8 +12,9 @@ import {
   tramoDelPaseo,
   type Tramo,
 } from '../../domain/horario.js';
+import { estrellasDibujadas, reputacionDe } from '../../domain/reputacion.js';
 import { metrosEntre } from '../../lib/geo.js';
-import { diaRelativo, inicioDelDia } from '../../lib/fechas.js';
+import { diaRelativo, fechaHora, inicioDelDia } from '../../lib/fechas.js';
 import { distancia, metaUsuario, primerNombre } from '../../lib/texto.js';
 import { prisma } from '../../lib/prisma.js';
 
@@ -180,6 +181,8 @@ export const CAMPOS_CUIDADOR = {
   zona: true,
   rol: true,
   paseosCompletados: true,
+  calificacionSuma: true,
+  calificacionConteo: true,
   lat: true,
   lng: true,
 } as const;
@@ -191,6 +194,8 @@ type FilaCuidador = {
   zona: string;
   rol: Rol;
   paseosCompletados: number | null;
+  calificacionSuma: number;
+  calificacionConteo: number;
   lat: number | null;
   lng: number | null;
 };
@@ -204,6 +209,14 @@ export function serializarCuidador(c: FilaCuidador, metros: number | null) {
     zona: c.zona,
     paseosCompletados: c.paseosCompletados,
     metaEtiqueta: metaUsuario(c.nombre, c.rol, c.paseosCompletados),
+    /**
+     * La nota, que en el buscador es la mitad de la decisión.
+     *
+     * Aquí es donde más importa: el dueño está comparando desconocidos, y los
+     * paseos completados solos no distinguen al que hace treinta bien del que
+     * hace treinta mal.
+     */
+    calificacion: reputacionDe(c),
     // Nula cuando el dueño no guardó su ubicación: sin punto de referencia no
     // hay distancia que medir, y poner cero sería mentir.
     distanciaEtiqueta: metros === null ? null : distancia(metros),
@@ -415,5 +428,43 @@ export async function buscarCuidadores(opciones: {
         largoEtiqueta: largoEtiqueta(t.hastaMin - t.desdeMin),
       };
     }),
+  }));
+}
+
+/**
+ * Las calificaciones que ha recibido un cuidador, las más nuevas primero.
+ *
+ * Firmadas con el nombre del dueño que las escribió. El anonimato sería
+ * ficticio con tan pocos paseos al mes —el cuidador deduce de qué servicio
+ * viene cada una— y saber que se firma modera lo que se escribe.
+ *
+ * Se devuelven **sólo las que llevan comentario**: una lista de estrellas sin
+ * texto no añade nada sobre el promedio, que ya va en la cabecera del perfil.
+ */
+export async function calificacionesDeCuidador(
+  cuidadorId: string,
+  limite = 10,
+  ahora = new Date(),
+) {
+  const filas = await prisma.calificacion.findMany({
+    where: { cuidadorId, comentario: { not: null } },
+    orderBy: { creadoEn: 'desc' },
+    take: limite,
+    select: {
+      id: true,
+      estrellas: true,
+      comentario: true,
+      creadoEn: true,
+      dueno: { select: { nombre: true } },
+    },
+  });
+
+  return filas.map((c) => ({
+    id: c.id,
+    estrellas: c.estrellas,
+    estrellasEtiqueta: estrellasDibujadas(c.estrellas),
+    comentario: c.comentario,
+    autorEtiqueta: primerNombre(c.dueno.nombre),
+    cuandoEtiqueta: fechaHora(c.creadoEn, ahora),
   }));
 }

@@ -10,6 +10,7 @@ import EmptyState from '../../../src/components/EmptyState';
 import ErrorState from '../../../src/components/ErrorState';
 import Icono from '../../../src/components/Icono';
 import Pantalla, { CabeceraDetalle } from '../../../src/components/Pantalla';
+import { NotaEnLinea } from '../../../src/components/Estrellas';
 import { Avatar } from '../../../src/components/PhotoPlaceholder';
 import { ListaSkeleton, Skeleton } from '../../../src/components/Skeleton';
 import Texto from '../../../src/components/Texto';
@@ -47,11 +48,18 @@ function TarjetaInteresado({
               {interesado.distanciaEtiqueta}
             </Texto>
           </View>
+          {/* Y su nota. Ésta es **la pantalla donde el dueño elige**, así que
+              es donde la calificación tiene más trabajo que hacer: hay varios
+              candidatos a la vez y hay que decidirse por uno. */}
+          <NotaEnLinea nota={interesado.cuidador.calificacion} />
         </View>
       </View>
 
-      {/* El mensaje del cuidador es lo que de verdad distingue a uno de otro:
-          no hay calificaciones, así que esto y la distancia son el criterio. */}
+      {/* El mensaje del cuidador, que es lo que dice cómo trabaja **este** y no
+          cómo le fue en otros paseos. Hasta que hubo calificaciones, esto y la
+          distancia eran el único criterio; ahora son tres, y los tres dicen
+          cosas distintas — lo cerca que está, lo que opinaron de él, y lo que
+          él cuenta de sí mismo. */}
       <View
         style={{
           backgroundColor: superficie.burbuja,

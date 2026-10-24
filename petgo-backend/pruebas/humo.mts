@@ -39,6 +39,11 @@ import assert from 'node:assert/strict';
 import zlib from 'node:zlib';
 import { io as conectarSocket } from 'socket.io-client';
 
+// El umbral se importa en vez de copiarse: la prueba comprueba **la regla** —
+// hay promedio si y sólo si hay bastantes— y no un resultado concreto, que
+// dependería de cuántas calificaciones trajera el seed ese día.
+import { CALIFICACIONES_MINIMAS } from '../src/domain/reputacion.js';
+
 const BASE = process.env['PETGO_API'] ?? 'http://localhost:4000/api';
 /** El socket vive en la raíz, no bajo /api. */
 const RAIZ = BASE.replace(/\/api\/?$/, '');
@@ -150,6 +155,19 @@ const basura: {
   /** El contador de Diego antes de que esta corrida lo tocara. */
   paseosDeDiego: number | null;
   /**
+   * Si esta corrida llegó a calificar a alguien.
+   *
+   * No se guarda la reputación anterior, se **recuenta** al limpiar: borrar la
+   * solicitud se lleva su calificación en cascada, pero los dos contadores de
+   * `users` no bajan solos, y rehacerlos desde las filas que quedan los deja
+   * exactos. Guardar el promedio de antes no serviría — viene redondeado a un
+   * decimal, así que multiplicarlo por el conteo no devuelve la suma.
+   *
+   * De paso, el desmontaje acaba comprobando el invariante que el esquema
+   * promete: los contadores son lo que dan las filas.
+   */
+  califico: boolean;
+  /**
    * El horario que Diego tenía antes de que esta corrida lo pisara.
    *
    * Se guarda entero y no un "sí lo toqué", porque el desmontaje tiene que
@@ -159,7 +177,14 @@ const basura: {
    * la mitad de los datos de la demostración.
    */
   horarioDeDiego: { diaSemana: number; desdeMin: number; hastaMin: number }[] | null;
-} = { solicitudes: [], correos: [], fotos: [], paseosDeDiego: null, horarioDeDiego: null };
+} = {
+  solicitudes: [],
+  correos: [],
+  fotos: [],
+  paseosDeDiego: null,
+  horarioDeDiego: null,
+  califico: false,
+};
 
 type Respuesta<T> = { estado: number; cuerpo: T };
 
@@ -189,6 +214,15 @@ type Usuario = {
   rol: string;
   metaEtiqueta: string;
   paseosCompletados: number | null;
+  /** La nota. Nula en los dueños, que no se califican. */
+  calificacion: {
+    promedio: number | null;
+    promedioEtiqueta: string | null;
+    conteo: number;
+    conteoEtiqueta: string;
+    cortoEtiqueta: string;
+    resumenEtiqueta: string;
+  } | null;
 };
 type Sesion = { usuario: Usuario; token: string };
 type Solicitud = {
@@ -222,6 +256,15 @@ type Solicitud = {
     agotado: boolean;
     puedeConfirmarDueno?: boolean;
   } | null;
+  /** La calificación de este paseo. */
+  calificacion: {
+    puedeCalificar: boolean;
+    dada: boolean;
+    estrellas: number | null;
+    estrellasEtiqueta: string | null;
+    comentario: string | null;
+    cuandoEtiqueta: string | null;
+  };
 };
 type Error_ = { mensaje: string; clave: string };
 
@@ -585,7 +628,20 @@ async function correr() {
   assert.equal(loginDiego.cuerpo.usuario.metaEtiqueta, `Cuidador · ${paseos} paseos`);
   const diego = loginDiego.cuerpo.token;
   basura.paseosDeDiego = paseos;
-  paso(`Diego inicia sesión con su contador de paseos (${paseos})`);
+
+  /**
+   * Y su reputación, igual: medida contra sí misma y guardada para devolverla.
+   *
+   * El seed le deja tres calificaciones, que es justo el mínimo para publicar
+   * nota, así que aquí tiene que venir con promedio. Pero el número no se
+   * clava: esta misma prueba va a añadirle una, y clavarlo haría fallar la
+   * segunda corrida — el error que ya se cometió con el contador de paseos.
+   */
+  const reputacionAntes = loginDiego.cuerpo.usuario.calificacion;
+  assert.ok(reputacionAntes, 'el cuidador tiene que traer su bloque de calificación');
+  paso(
+    `Diego inicia sesión con ${paseos} paseos y "${reputacionAntes.resumenEtiqueta}"`,
+  );
 
   // ── 7 · La consulta geoespacial ──────────────────────────────────────────
   // Diego está en Sarco. Con radio de 5 km debe ver las solicitudes publicadas
@@ -976,6 +1032,210 @@ async function correr() {
   assert.equal(diegoDespues.cuerpo.usuario.paseosCompletados, (paseos ?? 0) + 1);
   paso(`cerrar el servicio le sube el contador: ${paseos} → ${(paseos ?? 0) + 1}`);
 
+  // ── 8h · La calificación del cuidador ───────────────────────────────────
+  //
+  // Lo que el tutor pidió: que el dueño pueda calificar al cuidador. Se prueba
+  // aquí porque es el paso siguiente del mismo servicio — ya está cerrado — y
+  // porque el orden importa: antes de cerrar no se puede.
+
+  // Antes del cierre, no. Se usa la otra solicitud que esta prueba publicó, que
+  // sigue en `publicada`: así la comprobación no depende de nada del seed.
+  const prontoParaCalificar = await pedir<Error_>(
+    'POST',
+    `/requests/${tresHoras.cuerpo.datos.id}/rating`,
+    { token: camila, cuerpo: { estrellas: 5 } },
+  );
+  assert.equal(prontoParaCalificar.estado, 409, JSON.stringify(prontoParaCalificar.cuerpo));
+  assert.match(prontoParaCalificar.cuerpo.mensaje, /cierra el servicio/i);
+  paso(`no se califica un paseo sin cerrar: "${prontoParaCalificar.cuerpo.mensaje}"`);
+
+  // El cuidador no se califica a sí mismo. No hay nota de vuelta: una
+  // calificación simétrica abre el problema de las represalias.
+  const calificaElCuidador = await pedir<Error_>('POST', `/requests/${nuestra}/rating`, {
+    token: diego,
+    cuerpo: { estrellas: 1 },
+  });
+  assert.equal(calificaElCuidador.estado, 403);
+  assert.match(calificaElCuidador.cuerpo.mensaje, /sólo el dueño/i);
+  paso(`sólo el dueño califica: "${calificaElCuidador.cuerpo.mensaje}"`);
+
+  // Y la escala se respeta. El esquema lo rechaza antes de llegar a la base,
+  // donde además hay un CHECK esperando.
+  for (const estrellas of [0, 6, 2.5]) {
+    const fuera = await pedir<Error_>('POST', `/requests/${nuestra}/rating`, {
+      token: camila,
+      cuerpo: { estrellas },
+    });
+    assert.equal(fuera.estado, 400, `${estrellas} estrellas debería ser 400`);
+  }
+  paso('la escala se respeta: 0, 6 y 2,5 estrellas se rechazan con 400');
+
+  // El detalle ya ofrecía la tarjeta antes de calificar. Es lo que la app pinta.
+  const antesDeCalificar = await pedir<Solicitud>('GET', `/requests/${nuestra}`, {
+    token: camila,
+  });
+  assert.equal(antesDeCalificar.cuerpo.calificacion.puedeCalificar, true);
+  assert.equal(antesDeCalificar.cuerpo.calificacion.dada, false);
+  paso('con el servicio cerrado y sin calificar, el servidor ofrece la tarjeta');
+
+  const COMENTARIO = 'Puntual y me mandó fotos del paseo.';
+  const calificacion = await pedir<{ datos: Solicitud; toast: string }>(
+    'POST',
+    `/requests/${nuestra}/rating`,
+    { token: camila, cuerpo: { estrellas: 5, comentario: COMENTARIO } },
+  );
+  basura.califico = true;
+  assert.equal(calificacion.estado, 201, JSON.stringify(calificacion.cuerpo));
+  assert.equal(calificacion.cuerpo.datos.calificacion.dada, true);
+  assert.equal(calificacion.cuerpo.datos.calificacion.estrellas, 5);
+  assert.equal(calificacion.cuerpo.datos.calificacion.comentario, COMENTARIO);
+  assert.equal(calificacion.cuerpo.datos.calificacion.estrellasEtiqueta, '★★★★★');
+  // Y la tarjeta se retira: ya no hay nada que pedirle al dueño.
+  assert.equal(calificacion.cuerpo.datos.calificacion.puedeCalificar, false);
+  assert.match(calificacion.cuerpo.toast, /^Calificaste a Diego con 5 estrellas$/);
+  paso(`Camila califica a Diego: "${calificacion.cuerpo.toast}"`);
+
+  // Una por servicio, y no se cambia. El índice único lo impediría igual, pero
+  // diciendo «unique constraint» en vez de que las notas no se cambian.
+  const dosNotas = await pedir<Error_>('POST', `/requests/${nuestra}/rating`, {
+    token: camila,
+    cuerpo: { estrellas: 1 },
+  });
+  assert.equal(dosNotas.estado, 409);
+  assert.match(dosNotas.cuerpo.mensaje, /no se cambian/i);
+  paso(`una calificación por servicio: "${dosNotas.cuerpo.mensaje}"`);
+
+  // Al cuidador le llega, **firmada y con el paseo delante**: es lo único que
+  // hace la nota accionable para él.
+  const avisoNota = await pedir<
+    { tipo: string; titulo?: string; cuerpo: string; solicitudId: string | null }[]
+  >('GET', '/notifications', { token: diego });
+  const laNota = avisoNota.cuerpo.find(
+    (n) => n.tipo === 'calificacion' && n.solicitudId === nuestra,
+  );
+  assert.ok(laNota, 'al cuidador no le llegó el aviso de la calificación');
+  assert.match(laNota.titulo ?? '', /Camila/);
+  assert.match(laNota.titulo ?? '', /★★★★★/);
+  assert.ok(laNota.cuerpo.includes(COMENTARIO), 'el aviso tiene que traer el comentario');
+  paso(`al cuidador le llega firmada: "${laNota.titulo}"`);
+
+  // La reputación subió, y se comprueba **contra lo que había**, no contra un
+  // número clavado: esta prueba se corre muchas veces sobre la misma base.
+  const diegoCalificado = await pedir<Sesion>('POST', '/auth/login', {
+    cuerpo: { correo: 'diego.r@gmail.com', clave: 'petgo1234' },
+  });
+  const reputacionDespues = diegoCalificado.cuerpo.usuario.calificacion;
+  assert.ok(reputacionDespues);
+  assert.equal(reputacionDespues.conteo, reputacionAntes.conteo + 1);
+
+  /**
+   * Y el umbral se cumple: **hay promedio si y sólo si hay bastantes.**
+   *
+   * Se comprueba la regla y no un número, a propósito. Afirmar "con cuatro
+   * calificaciones tiene que haber promedio" obligaría a que el seed trajera
+   * exactamente tres, y la prueba empezaría a fallar el día que el seed cambie
+   * — que es el mismo error del `'Bs 45'` clavado y del contador de paseos.
+   */
+  const bastantes = reputacionDespues.conteo >= CALIFICACIONES_MINIMAS;
+  assert.equal(
+    reputacionDespues.promedio !== null,
+    bastantes,
+    `con ${reputacionDespues.conteo} calificaciones el promedio ${bastantes ? 'tenía que salir' : 'no debería salir'}`,
+  );
+
+  if (reputacionDespues.promedioEtiqueta !== null) {
+    // La etiqueta la redacta el servidor y lleva las dos cosas juntas: es lo
+    // que impide leer un 5,0 de tres paseos como un 5,0 de ochenta.
+    assert.equal(
+      reputacionDespues.resumenEtiqueta,
+      `${reputacionDespues.promedioEtiqueta} · ${reputacionDespues.conteoEtiqueta}`,
+    );
+    assert.match(reputacionDespues.promedioEtiqueta, /^\d,\d$/, 'coma decimal, un decimal');
+    assert.equal(reputacionDespues.cortoEtiqueta, reputacionDespues.promedioEtiqueta);
+  } else {
+    // Y si todavía no llega, el conteo sale igual: no se esconde nada, sólo se
+    // le niega autoridad de nota a lo que no la tiene.
+    assert.equal(reputacionDespues.cortoEtiqueta, 'Nuevo');
+    // Singular o plural: con una sola calificación la etiqueta dice
+    // "1 calificación", y el acento es parte de la palabra. Un `/calificaciones/`
+    // a secas pasaba sólo cuando el seed traía más de una, que es exactamente
+    // la clase de dependencia que esta prueba evita en todo lo demás.
+    assert.match(reputacionDespues.resumenEtiqueta, /calificaci[óo]n/);
+  }
+  paso(
+    `la nota de Diego pasa de "${reputacionAntes.resumenEtiqueta}" a ` +
+      `"${reputacionDespues.resumenEtiqueta}"`,
+  );
+
+  /**
+   * El invariante de la desnormalización, comprobado contra la base.
+   *
+   * Es la única comprobación de esta suite que no pasa por HTTP, y tiene que
+   * ser así: lo que se verifica es justo que **las dos representaciones
+   * concuerdan** — los contadores de `users`, que son los que sirven la API, y
+   * las filas de `ratings`, que son la verdad. Preguntándoselo sólo a la API se
+   * leería dos veces la misma columna.
+   *
+   * Es la promesa que escribe el esquema al permitirse la desnormalización, y
+   * sin esto sería una promesa sin nada detrás. El modo de fallo que cubre es
+   * silencioso: un camino nuevo que inserte la calificación sin mover los
+   * contadores deja promedios que van derivando sin que nada se queje.
+   */
+  const { prisma } = await import('../src/lib/prisma.js');
+  const filas = await prisma.calificacion.groupBy({
+    by: ['cuidadorId'],
+    _sum: { estrellas: true },
+    _count: { _all: true },
+  });
+  const contadores = await prisma.usuario.findMany({
+    where: { rol: 'cuidador' },
+    select: { id: true, nombre: true, calificacionSuma: true, calificacionConteo: true },
+  });
+
+  for (const c of contadores) {
+    const suyas = filas.find((f) => f.cuidadorId === c.id);
+    assert.equal(
+      c.calificacionSuma,
+      suyas?._sum.estrellas ?? 0,
+      `la suma guardada de ${c.nombre} no cuadra con sus calificaciones`,
+    );
+    assert.equal(
+      c.calificacionConteo,
+      suyas?._count._all ?? 0,
+      `el conteo guardado de ${c.nombre} no cuadra con sus calificaciones`,
+    );
+  }
+  paso(`los contadores de los ${contadores.length} cuidadores cuadran con sus filas`);
+
+  // El perfil público lo muestra con el comentario firmado. Es la pantalla
+  // donde el dueño decide entre desconocidos.
+  const perfilDeDiego = await pedir<{
+    cuidador: { calificacion: { cortoEtiqueta: string; resumenEtiqueta: string } | null };
+    calificaciones: {
+      estrellas: number;
+      estrellasEtiqueta: string;
+      comentario: string | null;
+      autorEtiqueta: string;
+      cuandoEtiqueta: string;
+    }[];
+  }>('GET', `/carers/${loginDiego.cuerpo.usuario.id}`, { token: camila });
+  assert.equal(perfilDeDiego.estado, 200, JSON.stringify(perfilDeDiego.cuerpo));
+  assert.equal(
+    perfilDeDiego.cuerpo.cuidador.calificacion?.resumenEtiqueta,
+    reputacionDespues.resumenEtiqueta,
+    'el perfil y la sesión tienen que contar la misma reputación',
+  );
+  const laNuestra = perfilDeDiego.cuerpo.calificaciones.find(
+    (c) => c.comentario === COMENTARIO,
+  );
+  assert.ok(laNuestra, 'el comentario no apareció en el perfil del cuidador');
+  assert.equal(laNuestra.autorEtiqueta, 'Camila', 'las calificaciones van firmadas');
+  const cuantos = perfilDeDiego.cuerpo.calificaciones.length;
+  paso(
+    `el perfil muestra ${cuantos} ${cuantos === 1 ? 'comentario' : 'comentarios'}, ` +
+      `firmado: "${laNuestra.autorEtiqueta} · ${laNuestra.estrellasEtiqueta}"`,
+  );
+
   // ── 10 · Notificaciones ──────────────────────────────────────────────────
   const avisos = await pedir<
     { tipo: string; horaEtiqueta: string; solicitudId: string | null; accionEtiqueta?: string }[]
@@ -1075,7 +1335,12 @@ async function correr() {
 
   type Hueco = { desde: string; rangoEtiqueta: string; largoEtiqueta: string };
   const encontrados = await pedir<{
-    cuidadores: { id: string; primerNombre: string; huecos: Hueco[] }[];
+    cuidadores: {
+      id: string;
+      primerNombre: string;
+      huecos: Hueco[];
+      calificacion: { cortoEtiqueta: string; conteo: number } | null;
+    }[];
     busquedaEtiqueta: string;
   }>('GET', // 600 son las 10:00, dentro del tramo de 09:00 a 18:00 que declara arriba.
     `/carers/search?fecha=${fechaBuscada}&horaMin=600&duracionMin=60`, {
@@ -1092,6 +1357,20 @@ async function correr() {
     `Camila busca "${encontrados.cuerpo.busquedaEtiqueta}" y encuentra a ` +
       `${conHueco.primerNombre}: ${conHueco.huecos[0]!.rangoEtiqueta}`,
   );
+
+  /**
+   * Y la nota viaja con él, que es donde de verdad sirve.
+   *
+   * Aquí el dueño está comparando desconocidos, así que es la pantalla donde la
+   * calificación decide. Se comprueba contra lo que la sesión de Diego dice de
+   * sí mismo: las dos respuestas salen del mismo serializador, y es exactamente
+   * la clase de acuerdo que se rompe en silencio cuando una de las dos
+   * consultas se olvida de pedir las columnas.
+   */
+  assert.ok(conHueco.calificacion, 'el buscador no manda la calificación del cuidador');
+  assert.equal(conHueco.calificacion.cortoEtiqueta, reputacionDespues.cortoEtiqueta);
+  assert.equal(conHueco.calificacion.conteo, reputacionDespues.conteo);
+  paso(`el buscador lo lista con su nota: ${conHueco.calificacion.cortoEtiqueta}`);
 
   // Fuera de su horario no aparece. La comprobación es **sobre Diego** y no
   // sobre la lista entera: el seed le da horario hasta las 19:00 a Ana, así que
@@ -1311,6 +1590,39 @@ async function limpiar() {
         where: { correo: 'diego.r@gmail.com' },
         data: { paseosCompletados: basura.paseosDeDiego },
       });
+    }
+
+    /**
+     * La reputación, **recontada** desde las filas que quedan.
+     *
+     * Las calificaciones que creó esta corrida se fueron en cascada con su
+     * solicitud, pero los contadores de `users` no bajan solos. Recontar en vez
+     * de restaurar un número guardado los deja exactos, y es la misma cuenta
+     * que hace el seed: los contadores son lo que dan las filas de `ratings`.
+     */
+    if (basura.califico) {
+      const porCuidador = await prisma.calificacion.groupBy({
+        by: ['cuidadorId'],
+        _sum: { estrellas: true },
+        _count: { _all: true },
+      });
+
+      // A cero primero: un cuidador que se quedara sin ninguna fila no saldría
+      // en el `groupBy`, y su contador se quedaría con lo que esta corrida le
+      // dejó.
+      await prisma.usuario.updateMany({
+        data: { calificacionSuma: 0, calificacionConteo: 0 },
+      });
+
+      for (const r of porCuidador) {
+        await prisma.usuario.update({
+          where: { id: r.cuidadorId },
+          data: {
+            calificacionSuma: r._sum.estrellas ?? 0,
+            calificacionConteo: r._count._all,
+          },
+        });
+      }
     }
 
     // El horario de Diego, **devuelto** y no borrado. El seed le siembra diez

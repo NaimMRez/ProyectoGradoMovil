@@ -4,6 +4,7 @@ import { router } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Card from '../src/components/Card';
+import { NotaEnLinea } from '../src/components/Estrellas';
 import Icono from '../src/components/Icono';
 import { CabeceraDetalle } from '../src/components/Pantalla';
 import PhotoPlaceholder from '../src/components/PhotoPlaceholder';
@@ -255,6 +256,12 @@ function TarjetaCuidador({
               ? `${cuidador.metaEtiqueta} · a ${cuidador.distanciaEtiqueta}`
               : `${cuidador.metaEtiqueta} · ${cuidador.zona}`}
           </Texto>
+          {/* La nota, en su propia línea y no pegada a la de arriba. Aquí es
+              donde de verdad decide: el dueño está comparando desconocidos, y
+              los paseos completados no distinguen al que hace treinta bien del
+              que hace treinta mal. Sin conteo, que en una tarjeta de lista la
+              cifra sola ya ocupa lo suyo. */}
+          <NotaEnLinea nota={cuidador.calificacion} conConteo={false} />
         </View>
 
         <Icono nombre="chevron_right" tamano={18} color={texto.inactivo} />

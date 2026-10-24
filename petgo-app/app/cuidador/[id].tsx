@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Card from '../../src/components/Card';
 import ErrorState from '../../src/components/ErrorState';
+import { Estrellas, NotaEnLinea } from '../../src/components/Estrellas';
 import Icono from '../../src/components/Icono';
 import { CabeceraDetalle, EncabezadoSeccion } from '../../src/components/Pantalla';
 import PhotoPlaceholder from '../../src/components/PhotoPlaceholder';
@@ -96,6 +97,10 @@ export default function PerfilCuidador() {
                     ? `${consulta.data.cuidador.metaEtiqueta} · a ${consulta.data.cuidador.distanciaEtiqueta}`
                     : `${consulta.data.cuidador.metaEtiqueta} · ${consulta.data.cuidador.zona}`}
                 </Texto>
+                {/* Con el conteo, al contrario que en el buscador: aquí hay
+                    sitio, y es el dato que impide leer un 5,0 de tres paseos
+                    como un 5,0 de ochenta. */}
+                <NotaEnLinea nota={consulta.data.cuidador.calificacion} tamano={15} />
               </View>
             </View>
 
@@ -207,6 +212,48 @@ export default function PerfilCuidador() {
                 </Texto>
               </View>
             ) : null}
+
+            {/* ── Qué dicen de él ──────────────────────────────────────── */}
+            {/* Va al final y no arriba a propósito: lo primero que el dueño
+                necesita de esta pantalla es cuándo puede, que es lo que vino a
+                buscar. Los comentarios son para cuando ya encontró un hueco y
+                está decidiendo si se lo pide a éste. */}
+            <View style={{ gap: espacio.lg }}>
+              <EncabezadoSeccion titulo="Qué dicen los dueños" />
+
+              {consulta.data.calificaciones.length === 0 ? (
+                <Texto variante="cuerpoS" color={texto.secundario} style={{ lineHeight: 21 }}>
+                  {consulta.data.calificacionesVacioEtiqueta}
+                </Texto>
+              ) : (
+                consulta.data.calificaciones.map((c) => (
+                  <Card key={c.id} style={{ padding: espacio.xxl, gap: espacio.md }}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: espacio.lg,
+                      }}
+                    >
+                      <Estrellas valor={c.estrellas} tamano={13} />
+                      {/* Firmado. El anonimato sería ficticio con tan pocos
+                          paseos al mes, y saber que se firma modera lo que se
+                          escribe. */}
+                      <Texto variante="meta" color={texto.terciario} style={{ flex: 1 }}>
+                        {`${c.autorEtiqueta} · ${c.cuandoEtiqueta}`}
+                      </Texto>
+                    </View>
+                    <Texto
+                      variante="cuerpoS"
+                      color={texto.secundario}
+                      style={{ lineHeight: 21 }}
+                    >
+                      {c.comentario}
+                    </Texto>
+                  </Card>
+                ))
+              )}
+            </View>
           </>
         )}
       </ScrollView>

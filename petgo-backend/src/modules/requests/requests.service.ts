@@ -30,6 +30,7 @@ import {
   nonceCobro,
   type SolicitudParaCobro,
 } from '../../domain/pago.js';
+import { estrellasDibujadas, exigirPuedeCalificar } from '../../domain/reputacion.js';
 import { huecoDisponible } from '../carers/carers.service.js';
 import { coincideCodigo, codigoEntrega } from '../../lib/codigos.js';
 import {
@@ -1068,6 +1069,113 @@ export async function registrarPago(
       datos.via === ViaPago.efectivo
         ? `Anotamos que pagaste ${bolivianos(previa.pagoBs)} en efectivo`
         : `Pago de ${bolivianos(previa.pagoBs)} registrado`,
+  };
+}
+
+/**
+ * El dueño califica al cuidador. **Una vez, y después de cerrar el servicio.**
+ *
+ * No bloquea nada, y es deliberado: calificar es opcional, por lo mismo que el
+ * pago en efectivo no bloquea el cierre. Exigir una nota para poder cerrar sólo
+ * conseguiría notas puestas a desgana para quitarse el trámite de encima — y
+ * servicios abiertos de quien no quiere dar ninguna.
+ *
+ * Lo que sí hace es quedarse pendiente: la tarjeta sigue en el detalle del
+ * servicio finalizado hasta que se dé, así que quien la saltó al cerrar puede
+ * volver cuando quiera.
+ *
+ * Los dos contadores del cuidador se mueven **dentro de la transacción** que
+ * inserta la fila. Es la única forma de que el resumen no pueda separarse de
+ * los datos: si el `update` fallara, la fila tampoco se guarda.
+ */
+export async function calificar(
+  id: string,
+  usuarioId: string,
+  datos: { estrellas: number; comentario?: string },
+): Promise<Resultado<SolicitudSerializada>> {
+  const previa = await buscarParaReglas(id);
+  if (!previa) throw errorNoEncontrado('No encontramos esta solicitud');
+
+  exigirPuedeCalificar(
+    { ...previa, calificada: previa.calificacion !== null },
+    usuarioId,
+  );
+
+  // El `exigir` ya garantizó que no es nulo; esto es para que lo sepa también
+  // TypeScript, que no puede seguir el argumento a través de la función.
+  const cuidadorId = previa.cuidadorId;
+  if (!cuidadorId) throw errorConflicto('Este paseo no tuvo cuidador', 'sinCuidador');
+
+  // Un comentario de sólo espacios es lo mismo que no haber escrito ninguno, y
+  // guardarlo dejaría un comentario vacío que la app pintaría como un hueco.
+  const comentario = datos.comentario?.trim() || null;
+
+  const actualizada = await prisma.$transaction(async (tx) => {
+    await tx.calificacion.create({
+      data: {
+        solicitudId: id,
+        cuidadorId,
+        duenoId: usuarioId,
+        estrellas: datos.estrellas,
+        comentario,
+      },
+    });
+
+    // El resumen desnormalizado, en la misma transacción. Se usa `increment` y
+    // no una lectura seguida de una escritura: aquello se perdería si dos
+    // dueños calificaran al mismo cuidador a la vez, y aquí el incremento lo
+    // resuelve la base.
+    await tx.usuario.update({
+      where: { id: cuidadorId },
+      data: {
+        calificacionSuma: { increment: datos.estrellas },
+        calificacionConteo: { increment: 1 },
+      },
+    });
+
+    const solicitud = await tx.solicitud.update({
+      where: { id },
+      // Nada que cambiar en la solicitud: el `update` está aquí para releerla
+      // con todo lo que la app necesita, ya con la calificación dentro, sin
+      // una segunda consulta fuera de la transacción.
+      data: {},
+      include: INCLUIR_SOLICITUD,
+    });
+
+    const nombres = unirNombres(solicitud.mascotas.map((p) => p.mascota.nombre));
+
+    await tx.notificacion.create({
+      data: {
+        usuarioId: cuidadorId,
+        tipo: TipoNotificacion.calificacion,
+        titulo: `${primerNombre(solicitud.dueno.nombre)} te calificó con ${estrellasDibujadas(datos.estrellas)}`,
+        // Firmado y con el paseo delante: el cuidador tiene que poder saber de
+        // qué servicio viene la nota, porque es lo único que la hace
+        // accionable. El comentario va entero si lo hay — ya viene acotado a
+        // `COMENTARIO_MAX`, que es más corto que el cuerpo de un aviso.
+        cuerpo: comentario
+          ? `Paseo de ${nombres} · ${codigoSolicitud(solicitud.codigo)}: «${comentario}»`
+          : `Por el paseo de ${nombres} · ${codigoSolicitud(solicitud.codigo)}`,
+        solicitudId: id,
+      },
+    });
+
+    return solicitud;
+  });
+
+  emitirA([actualizada.duenoId, actualizada.cuidadorId], {
+    tipo: 'solicitud',
+    solicitudId: id,
+  });
+  emitirA([cuidadorId], { tipo: 'notificacion' });
+
+  const nombreCuidador = actualizada.cuidador
+    ? primerNombre(actualizada.cuidador.nombre)
+    : 'el cuidador';
+
+  return {
+    datos: serializarSolicitud(actualizada, { papel: Rol.dueno }),
+    toast: `Calificaste a ${nombreCuidador} con ${datos.estrellas} ${concuerda(datos.estrellas, 'estrella', 'estrellas')}`,
   };
 }
 

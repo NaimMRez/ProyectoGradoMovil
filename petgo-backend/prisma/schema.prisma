@@ -156,6 +156,14 @@ enum TipoNotificacion {
   /// esperaría el dinero de verdad y la app no puede dejarle esa duda abierta.
   pago
 
+  /// **Al cuidador**: el dueño calificó el servicio.
+  ///
+  /// Va con la nota y el comentario en el cuerpo, firmado con el nombre de
+  /// quien lo escribió. No lleva acción: no hay nada que responder, y dar al
+  /// cuidador un botón para contestar una calificación convertiría la nota en
+  /// una discusión.
+  calificacion
+
   /// **Al dueño**: el cuidador al que le pidió el paseo no pudo tomarlo.
   ///
   /// La solicitud queda `cancelada` conservando su `cuidadorId`, así que su
@@ -175,9 +183,33 @@ model Usuario {
   zona         String   @default("Cercado, Cochabamba")
   fotoUrl      String?  @map("foto_url")
 
-  /// Sólo tiene sentido en cuidadores. No hay calificaciones: este contador es
-  /// toda la reputación que el cliente quiso.
+  /// Sólo tiene sentido en cuidadores: cuántos paseos cerró.
+  ///
+  /// Decía que no había calificaciones y que esto era toda la reputación. Ya no:
+  /// el tutor pidió que se pudiera calificar a los cuidadores. Sigue aquí al
+  /// lado de la nota en vez de que una sustituya a la otra porque **responden a
+  /// preguntas distintas** — éste dice cuánta experiencia tiene y aquélla qué
+  /// tal lo hizo. Un cuidador con 4,9 sobre tres paseos y otro con 4,5 sobre
+  /// ochenta no se comparan con un solo número.
   paseosCompletados Int? @map("paseos_completados")
+
+  /// La reputación acumulada del cuidador. Cero en los dueños, que no se califican.
+  ///
+  /// **Están desnormalizadas**, y es una excepción deliberada al criterio que
+  /// rige el resto del modelo. La calificación tiene que aparecer en todas las
+  /// pantallas que ya muestran un usuario —el buscador, la lista de
+  /// interesados, el detalle del servicio, la cabecera del chat— y calcular el
+  /// promedio al leer obligaría a colgarle una agregación a cada una de esas
+  /// consultas, o a hacer una por cuidador y pantalla.
+  ///
+  /// La fuente de verdad siguen siendo las filas de `Calificacion`. Esto es un
+  /// resumen, y se mantiene **en la misma transacción** que las crea. Que los
+  /// dos concuerden no es cuestión de confianza: `pruebas/humo.mts` recuenta
+  /// las filas contra estas columnas y falla si se separan. Es el mismo trato
+  /// que ya tiene `paseosCompletados`, que también se incrementa dentro del
+  /// cierre.
+  calificacionSuma   Int @default(0) @map("calificacion_suma")
+  calificacionConteo Int @default(0) @map("calificacion_conteo")
 
   /// Dónde vive o dónde suele estar. Se pide al crear la cuenta y se puede
   /// saltar, así que puede no existir.
@@ -216,6 +248,8 @@ model Usuario {
 
   mascotas         Mascota[]
   horarios         HorarioCuidador[]
+  calificacionesRecibidas Calificacion[] @relation("CalificacionesRecibidas")
+  calificacionesDadas     Calificacion[] @relation("CalificacionesDadas")
   solicitudesDueno Solicitud[]     @relation("SolicitudesDelDueno")
   serviciosCuidador Solicitud[]    @relation("ServiciosDelCuidador")
   intereses        Interes[]
@@ -356,6 +390,7 @@ model Solicitud {
   eventos        EventoEstado[]
   posiciones     PosicionServicio[]
   pago           Pago?
+  calificacion   Calificacion?
 
   @@index([estado])
   @@index([duenoId])
@@ -533,6 +568,59 @@ model Pago {
 }
 
 /// Historial de transiciones, para el timeline de seguimiento.
+/// Lo que el dueño opina del cuidador tras un paseo. Una por servicio.
+///
+/// **Sólo del dueño al cuidador.** No hay nota de vuelta a propósito: el
+/// cuidador presta el servicio y el dueño lo evalúa. Una calificación simétrica
+/// abriría el problema de las represalias —quien recibe una mala tiende a
+/// devolverla— y en un mercado del tamaño del Cercado eso no se diluye en
+/// promedios, se convierte en el promedio.
+///
+/// Cuelga de la **solicitud** y no del par de usuarios porque lo que se califica
+/// es un paseo concreto que las dos partes recuerdan, no a una persona en
+/// abstracto. El índice único sobre `solicitudId` es lo que garantiza que haya
+/// una sola, y la garantiza en la base y no en una comprobación del servicio.
+///
+/// Los dos usuarios se guardan aunque se puedan deducir de la solicitud. Es
+/// redundante y es a propósito: `cuidadorId` es la columna por la que se
+/// consulta la reputación de un cuidador, y resolverla por la solicitud en cada
+/// lectura sería un `join` para llegar al mismo sitio. `Solicitud.cuidadorId`
+/// además es nulable y se pone a nulo si la cuenta se borra; aquí no puede
+/// serlo, porque una calificación sin calificado no significa nada.
+model Calificacion {
+  id          String @id @default(uuid())
+  solicitudId String @unique @map("request_id")
+  cuidadorId  String @map("carer_id")
+  duenoId     String @map("owner_id")
+
+  /// De 1 a 5. El rango lo fija además un `CHECK` en la migración: es el
+  /// invariante del que cuelga el promedio, y una fila con 7 lo rompería sin
+  /// que ninguna consulta se quejara.
+  estrellas Int
+
+  /// Lo que el dueño quiera contar, o nulo.
+  ///
+  /// Opcional a propósito: exigirlo convertiría la calificación en un trámite
+  /// y la mayoría preferiría no calificar. Las estrellas solas tampoco bastan
+  /// —no le dicen al cuidador qué corregir— así que se pide, pero no se exige.
+  ///
+  /// **Lo ve el cuidador firmado con el nombre de quien lo escribió.** El
+  /// anonimato sería ficticio con tan pocos paseos al mes —el cuidador deduce
+  /// de qué servicio viene— y saber que se firma modera lo que se escribe.
+  comentario String?
+
+  creadoEn DateTime @default(now()) @map("created_at")
+
+  solicitud Solicitud @relation(fields: [solicitudId], references: [id], onDelete: Cascade)
+  cuidador  Usuario   @relation("CalificacionesRecibidas", fields: [cuidadorId], references: [id], onDelete: Cascade)
+  dueno     Usuario   @relation("CalificacionesDadas", fields: [duenoId], references: [id], onDelete: Cascade)
+
+  /// Por esta columna se leen las calificaciones de un cuidador, que es la
+  /// consulta de su perfil.
+  @@index([cuidadorId])
+  @@map("ratings")
+}
+
 model EventoEstado {
   id          String         @id @default(uuid())
   solicitudId String         @map("request_id")

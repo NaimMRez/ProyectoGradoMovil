@@ -10,11 +10,13 @@ import type {
   MetodoPago,
   Notificacion,
   ReceptorDevolucion,
+  Reputacion,
   Rol,
   Solicitud,
   Usuario,
   ViaPago,
 } from '../tipos';
+import { estrellasDibujadas, promedio, promedioEtiqueta } from '../../utiles/reputacion';
 import {
   bolivianos,
   distancia,
@@ -41,6 +43,51 @@ import {
 
 // ── Usuarios ────────────────────────────────────────────────────────────────
 
+/**
+ * Las calificaciones acumuladas de cada cuidador: la suma y cuántas son.
+ *
+ * Es el espejo de las dos columnas desnormalizadas de `users`, y guarda lo
+ * mismo que ellas —suma y conteo, no promedio— porque el promedio es lo que se
+ * **deriva**: guardar el derivado obliga a recalcularlo a mano cada vez que
+ * entra una nota.
+ *
+ * **Nace vacío y se rellena contando las calificaciones sembradas**, más abajo.
+ * La primera versión traía los tres pares escritos a mano, con un comentario
+ * que avisaba de que había que subirlos al añadir una calificación — y un
+ * invariante que depende de que alguien se acuerde no es un invariante. Contarlo
+ * es además lo que hace el seed del backend, que recuenta con un `groupBy` en
+ * vez de escribir los números.
+ */
+export const REPUTACION: Record<string, { suma: number; conteo: number }> = {};
+
+/**
+ * La reputación redactada de un usuario. Espejo de `reputacionDe` del backend.
+ *
+ * Nula en los dueños: a ellos no se les califica, y un bloque con ceros diría
+ * que tienen cero estrellas en vez de que la pregunta no les aplica.
+ */
+export function reputacion(usuarioId: string, rol: Rol): Reputacion | null {
+  if (rol !== 'cuidador') return null;
+
+  const { suma, conteo } = REPUTACION[usuarioId] ?? { suma: 0, conteo: 0 };
+  const media = promedio(suma, conteo);
+  const cuantas = plural(conteo, 'calificación', 'calificaciones');
+
+  return {
+    promedio: media,
+    promedioEtiqueta: media === null ? null : promedioEtiqueta(media),
+    conteo,
+    conteoEtiqueta: cuantas,
+    cortoEtiqueta: media === null ? 'Nuevo' : promedioEtiqueta(media),
+    resumenEtiqueta:
+      media !== null
+        ? `${promedioEtiqueta(media)} · ${cuantas}`
+        : conteo === 0
+          ? 'Todavía sin calificaciones'
+          : `${cuantas} · todavía pocas para una nota`,
+  };
+}
+
 export const CAMILA: Usuario = {
   id: 'u-camila',
   nombre: 'Camila Vargas',
@@ -52,6 +99,7 @@ export const CAMILA: Usuario = {
   fotoUrl: null,
   paseosCompletados: null,
   metaEtiqueta: 'Dueña de mascota',
+  calificacion: null,
   rolEtiqueta: 'Dueño de mascota',
   ubicacion: { lat: -17.383, lng: -66.175, direccion: 'Av. América #1204, Sarco' },
 };
@@ -67,6 +115,7 @@ export const DIEGO: Usuario = {
   fotoUrl: null,
   paseosCompletados: 34,
   metaEtiqueta: 'Cuidador · 34 paseos',
+  calificacion: null,
   rolEtiqueta: 'Cuidador / paseador',
   ubicacion: { lat: -17.3845, lng: -66.1655, direccion: 'Calle Bolívar #340, Cercado' },
 };
@@ -82,6 +131,7 @@ export const ANA: Usuario = {
   fotoUrl: null,
   paseosCompletados: 12,
   metaEtiqueta: 'Cuidadora · 12 paseos',
+  calificacion: null,
   rolEtiqueta: 'Cuidador / paseador',
   ubicacion: { lat: -17.376, lng: -66.152, direccion: 'Av. Pando #210, Cala Cala' },
 };
@@ -97,6 +147,7 @@ export const LUIS: Usuario = {
   fotoUrl: null,
   paseosCompletados: 21,
   metaEtiqueta: 'Cuidador · 21 paseos',
+  calificacion: null,
   rolEtiqueta: 'Cuidador / paseador',
 };
 
@@ -112,6 +163,7 @@ export const MARIANA: Usuario = {
   fotoUrl: null,
   paseosCompletados: null,
   metaEtiqueta: 'Dueña de mascota',
+  calificacion: null,
   rolEtiqueta: 'Dueño de mascota',
 };
 
@@ -126,6 +178,7 @@ export const JAVIER: Usuario = {
   fotoUrl: null,
   paseosCompletados: null,
   metaEtiqueta: 'Dueño de mascota',
+  calificacion: null,
   rolEtiqueta: 'Dueño de mascota',
 };
 
@@ -220,6 +273,8 @@ export type SolicitudCruda = {
   cobroNonce?: string | null;
   /** El pago, cuando el dueño ya lo registró. */
   pago?: { via: ViaPago; pagadoEn: Date };
+  /** La calificación, cuando el dueño ya la dio. Una por servicio. */
+  calificacion?: { estrellas: number; comentario: string | null; creadoEn: Date };
   /**
    * Código de entrega: los cuatro dígitos que el dueño le dicta al cuidador.
    *
@@ -380,6 +435,106 @@ export const SOLICITUDES_CRUDAS: SolicitudCruda[] = [
     // línea no se borra al cerrar el servicio.
     recorrido: recorridoDeManzana(-17.383, -66.175, 16, 4_356),
   },
+  /**
+   * ── Paseos cerrados y calificados ────────────────────────────────────────
+   *
+   * Los mismos que siembra `prisma/seed.ts`, y con las mismas cuentas: tres de
+   * Diego y uno de Ana, elegidos para que la demostración muestre los tres
+   * estados de la reputación a la vez. La #1039 queda **sin calificar** a
+   * propósito: es la tarjeta que Camila encuentra lista al entrar.
+   *
+   * La suma y el conteo de `REPUTACION` tienen que concordar con estas filas.
+   * Es el mismo invariante que la base, y aquí se cumple a mano porque el
+   * simulado no tiene transacciones — si se añade una calificación más, hay
+   * que subir el contador de arriba.
+   */
+  {
+    id: 's-1035',
+    codigo: '#1035',
+    duenoId: MARIANA.id,
+    cuidadorId: DIEGO.id,
+    mascotaIds: ['m-kira'],
+    fechaHora: hoyA(10, 0, -8),
+    duracionMin: 60,
+    pagoBs: 45,
+    direccion: 'Calle Antezana #455',
+    zona: 'Queru Queru',
+    lat: -17.3765,
+    lng: -66.1502,
+    notas: '',
+    estado: 'finalizada',
+    awaitingConfirmation: false,
+    calificacion: {
+      estrellas: 5,
+      comentario: 'Puntual y me mandó fotos. Kira volvió cansadísima, que es lo que quería.',
+      creadoEn: hoyA(12, 0, -8),
+    },
+  },
+  {
+    id: 's-1034',
+    codigo: '#1034',
+    duenoId: JAVIER.id,
+    cuidadorId: DIEGO.id,
+    mascotaIds: ['m-toby'],
+    fechaHora: hoyA(10, 0, -12),
+    duracionMin: 45,
+    pagoBs: 35,
+    direccion: 'Av. Pando #210',
+    zona: 'Cala Cala',
+    lat: -17.3702,
+    lng: -66.1588,
+    notas: '',
+    estado: 'finalizada',
+    awaitingConfirmation: false,
+    calificacion: {
+      estrellas: 4,
+      comentario: 'Todo bien, aunque llegó quince minutos tarde.',
+      creadoEn: hoyA(12, 0, -12),
+    },
+  },
+  {
+    id: 's-1033',
+    codigo: '#1033',
+    duenoId: MARIANA.id,
+    cuidadorId: DIEGO.id,
+    mascotaIds: ['m-bruno'],
+    fechaHora: hoyA(10, 0, -17),
+    duracionMin: 30,
+    pagoBs: 30,
+    direccion: 'Calle Antezana #455',
+    zona: 'Queru Queru',
+    lat: -17.3765,
+    lng: -66.1502,
+    notas: '',
+    estado: 'finalizada',
+    awaitingConfirmation: false,
+    // Sin comentario: la mayoría pone estrellas y nada más. Cuenta para el
+    // promedio pero no aparece en la lista de comentarios del perfil, y el
+    // simulado tiene que saber pintar ese caso igual que el servidor.
+    calificacion: { estrellas: 5, comentario: null, creadoEn: hoyA(12, 0, -17) },
+  },
+  {
+    id: 's-1032',
+    codigo: '#1032',
+    duenoId: JAVIER.id,
+    cuidadorId: ANA.id,
+    mascotaIds: ['m-nala'],
+    fechaHora: hoyA(10, 0, -10),
+    duracionMin: 60,
+    pagoBs: 45,
+    direccion: 'Av. Pando #210',
+    zona: 'Cala Cala',
+    lat: -17.3702,
+    lng: -66.1588,
+    notas: '',
+    estado: 'finalizada',
+    awaitingConfirmation: false,
+    calificacion: {
+      estrellas: 4,
+      comentario: 'Muy atenta con Nala, que es miedosa. Repetiría.',
+      creadoEn: hoyA(12, 0, -10),
+    },
+  },
   {
     id: 's-1038',
     codigo: '#1038',
@@ -497,6 +652,35 @@ export const SOLICITUDES_CRUDAS: SolicitudCruda[] = [
     horas: { publicada: 'Ayer · 21:15' },
   },
 ];
+
+/**
+ * El recuento de la reputación, a partir de las calificaciones sembradas.
+ *
+ * Es el equivalente del `groupBy` con el que `prisma/seed.ts` cierra la
+ * siembra, y está aquí por el mismo motivo: así los contadores **no pueden**
+ * contradecir a las filas. Añadir una calificación más arriba cambia la nota
+ * sola, sin tocar ningún número a mano.
+ *
+ * Los tres casos están montados a propósito, porque son el argumento del
+ * umbral: Diego llega al mínimo de tres y sale con nota, Ana se queda en una y
+ * sale como nueva —el caso que explica por qué hay umbral— y Luis no tiene
+ * ninguna. Son los mismos que siembra el backend.
+ */
+for (const sol of SOLICITUDES_CRUDAS) {
+  if (!sol.calificacion || !sol.cuidadorId) continue;
+  const previo = REPUTACION[sol.cuidadorId] ?? { suma: 0, conteo: 0 };
+  REPUTACION[sol.cuidadorId] = {
+    suma: previo.suma + sol.calificacion.estrellas,
+    conteo: previo.conteo + 1,
+  };
+}
+
+// Y el bloque redactado de cada cuidador, compuesto una vez con los contadores
+// ya completos. El adaptador lo vuelve a componer cuando entra una nota nueva,
+// que es el espejo de que allá el serializador lo recalcula en cada lectura.
+for (const u of USUARIOS) {
+  u.calificacion = reputacion(u.id, u.rol);
+}
 
 // ── Serialización ───────────────────────────────────────────────────────────
 
@@ -757,6 +941,30 @@ export function serializarSolicitud(
       puedePagar: opciones.papel === 'dueno' && cobroAbiertoMock(cruda),
       bloqueaCierre:
         (cruda.metodoPago ?? 'efectivo') === 'qr' && cruda.pago === undefined,
+    },
+
+    /**
+     * La calificación del paseo. Espejo del bloque que manda el backend.
+     *
+     * `puedeCalificar` lo decide el serializador y no la pantalla, igual que
+     * allá: sólo el dueño, sólo con el servicio cerrado, y sólo si no la dio
+     * ya. La app pinta la tarjeta que recibe.
+     */
+    calificacion: {
+      puedeCalificar:
+        opciones.papel === 'dueno' &&
+        cruda.estado === 'finalizada' &&
+        cruda.cuidadorId !== null &&
+        cruda.calificacion === undefined,
+      dada: cruda.calificacion !== undefined,
+      estrellas: cruda.calificacion?.estrellas ?? null,
+      estrellasEtiqueta: cruda.calificacion
+        ? estrellasDibujadas(cruda.calificacion.estrellas)
+        : null,
+      comentario: cruda.calificacion?.comentario ?? null,
+      cuandoEtiqueta: cruda.calificacion
+        ? fechaHora(cruda.calificacion.creadoEn)
+        : null,
     },
   };
 }

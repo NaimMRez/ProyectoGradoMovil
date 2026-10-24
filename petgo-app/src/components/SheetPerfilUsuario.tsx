@@ -112,6 +112,17 @@ export function SheetPerfilUsuario({
             icono="directions_walk"
             etiqueta="Paseos"
             valor={`${usuario.paseosCompletados ?? 0} completados`}
+          />
+        ) : null}
+        {/* La nota va debajo de los paseos y no en vez de ellos: son dos
+            preguntas distintas —cuánta experiencia tiene y qué tal lo hizo— y
+            quien está mirando esta ficha quiere las dos. El texto lo redacta el
+            servidor, así que aquí cabe tal cual. */}
+        {esCuidador && usuario.calificacion ? (
+          <Fila
+            icono="star"
+            etiqueta="Calificación"
+            valor={usuario.calificacion.resumenEtiqueta}
             ultima={!conTelefono}
           />
         ) : null}

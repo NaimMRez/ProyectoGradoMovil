@@ -536,6 +536,24 @@ export function confirmarFinalizacion(
   }));
 }
 
+/**
+ * El dueño califica al cuidador.
+ *
+ * Va sin monto, sin cuidador y sin nada más que la nota: a quién se califica lo
+ * decide la solicitud, no quien llama. Si el cliente mandara el cuidador, nada
+ * impediría cargarle una estrella a alguien que no hizo ese paseo.
+ */
+export function calificar(
+  solicitudId: string,
+  estrellas: number,
+  comentario?: string,
+): Promise<{ solicitud: Solicitud; toast: string }> {
+  return pedir<Sobre<Solicitud>>('POST', `/requests/${solicitudId}/rating`, {
+    estrellas,
+    ...(comentario ? { comentario } : {}),
+  }).then((r) => ({ solicitud: r.datos, toast: r.toast }));
+}
+
 export function cancelarSolicitud(
   solicitudId: string,
 ): Promise<{ solicitud: Solicitud; toast: string }> {

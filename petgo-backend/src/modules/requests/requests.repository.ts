@@ -36,6 +36,10 @@ export const INCLUIR_SOLICITUD = {
   // nulo mientras no haya ninguno — que es lo que la app necesita saber para
   // decidir si ofrece cobrar o pagar.
   pago: true,
+  // La calificación, cuando el dueño ya la dio. También es `Calificacion?`, y
+  // la ven las dos partes: el dueño para no volver a pedirla y el cuidador
+  // porque es su nota.
+  calificacion: true,
 } satisfies Prisma.SolicitudInclude;
 
 /**
@@ -190,6 +194,10 @@ export function buscarParaReglas(id: string) {
       pagoBs: true,
       cobroNonce: true,
       pago: { select: { id: true } },
+      // Si ya está calificada. Sólo el id: lo único que la regla pregunta es
+      // si existe, y traer el comentario para decidir un `if` sería traerlo
+      // en todas las transiciones de estado.
+      calificacion: { select: { id: true } },
     },
   });
 }

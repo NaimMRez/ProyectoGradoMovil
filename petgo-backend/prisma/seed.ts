@@ -10,6 +10,7 @@ import {
 import { prisma } from '../src/lib/prisma.js';
 import { codigoEntrega } from '../src/lib/codigos.js';
 import { calcularPago } from '../src/domain/tarifa.js';
+import { primerNombre } from '../src/lib/texto.js';
 
 /**
  * Datos de demostración.
@@ -91,6 +92,7 @@ async function sembrar() {
   // El orden importa aunque haya `onDelete: Cascade`: borrar desde arriba deja
   // el log más legible y no depende de que las cascadas estén bien puestas.
   await prisma.notificacion.deleteMany();
+  await prisma.calificacion.deleteMany();
   await prisma.horarioCuidador.deleteMany();
   await prisma.mensaje.deleteMany();
   await prisma.interes.deleteMany();
@@ -501,6 +503,155 @@ async function sembrar() {
     recorrido: recorridoDeManzana(-17.383, -66.175, 16, 4_356),
   });
 
+  /**
+   * ── Paseos cerrados con calificación ───────────────────────────────────────
+   *
+   * Tres de Diego y uno de Ana, y las cuentas están elegidas para que la demo
+   * muestre **los tres estados de la reputación** a la vez:
+   *
+   * - Diego llega a tres calificaciones, que es el mínimo para publicar nota.
+   * - Ana se queda en una, así que sale como cuidadora nueva: es el caso que
+   *   explica por qué hay umbral.
+   * - Luis no tiene ninguna.
+   *
+   * La #1039 queda **sin calificar** a propósito, aunque esté finalizada: es la
+   * tarjeta de "califica a Diego" que Camila encuentra al entrar, sin tener que
+   * cerrar un servicio primero para verla.
+   */
+  const cerradosCalificados: {
+    codigo: number;
+    duenoId: string;
+    cuidadorId: string;
+    mascotaIds: string[];
+    direccion: string;
+    zona: string;
+    lat: number;
+    lng: number;
+    diasAtras: number;
+    duracionMin: number;
+    estrellas: number;
+    comentario?: string;
+  }[] = [
+    {
+      codigo: 1035,
+      duenoId: mariana.id,
+      cuidadorId: diego.id,
+      mascotaIds: [kira.id],
+      direccion: 'Calle Antezana #455',
+      zona: 'Queru Queru',
+      lat: -17.3765,
+      lng: -66.1502,
+      diasAtras: 8,
+      duracionMin: 60,
+      estrellas: 5,
+      comentario: 'Puntual y me mandó fotos. Kira volvió cansadísima, que es lo que quería.',
+    },
+    {
+      codigo: 1034,
+      duenoId: javier.id,
+      cuidadorId: diego.id,
+      mascotaIds: [toby.id],
+      direccion: 'Av. Pando #210',
+      zona: 'Cala Cala',
+      lat: -17.3702,
+      lng: -66.1588,
+      diasAtras: 12,
+      duracionMin: 45,
+      estrellas: 4,
+      comentario: 'Todo bien, aunque llegó quince minutos tarde.',
+    },
+    {
+      codigo: 1033,
+      duenoId: mariana.id,
+      cuidadorId: diego.id,
+      mascotaIds: [bruno.id],
+      direccion: 'Calle Antezana #455',
+      zona: 'Queru Queru',
+      lat: -17.3765,
+      lng: -66.1502,
+      diasAtras: 17,
+      duracionMin: 30,
+      // Sin comentario: la mayoría de la gente pone estrellas y nada más, y el
+      // perfil tiene que saber pintar ese caso — cuenta para el promedio pero
+      // no aparece en la lista de comentarios.
+      estrellas: 5,
+    },
+    {
+      codigo: 1032,
+      duenoId: javier.id,
+      cuidadorId: ana.id,
+      mascotaIds: [nala.id],
+      direccion: 'Av. Pando #210',
+      zona: 'Cala Cala',
+      lat: -17.3702,
+      lng: -66.1588,
+      diasAtras: 10,
+      duracionMin: 60,
+      estrellas: 4,
+      comentario: 'Muy atenta con Nala, que es miedosa. Repetiría.',
+    },
+  ];
+
+  for (const c of cerradosCalificados) {
+    const minutos = c.diasAtras * 24 * 60;
+    const solicitud = await crearSolicitud({
+      codigo: c.codigo,
+      duenoId: c.duenoId,
+      cuidadorId: c.cuidadorId,
+      mascotaIds: c.mascotaIds,
+      fechaHora: enDias(-c.diasAtras, 10, 0),
+      duracionMin: c.duracionMin,
+      direccion: c.direccion,
+      zona: c.zona,
+      lat: c.lat,
+      lng: c.lng,
+      estado: EstadoServicio.finalizada,
+      eventos: [
+        { estado: EstadoServicio.publicada, haceMin: minutos + 120 },
+        { estado: EstadoServicio.aceptada, haceMin: minutos + 90 },
+        { estado: EstadoServicio.enCamino, haceMin: minutos + 40 },
+        { estado: EstadoServicio.proceso, haceMin: minutos + 5 },
+        { estado: EstadoServicio.finalizada, haceMin: minutos - c.duracionMin },
+      ],
+    });
+
+    await prisma.calificacion.create({
+      data: {
+        solicitudId: solicitud.id,
+        cuidadorId: c.cuidadorId,
+        duenoId: c.duenoId,
+        estrellas: c.estrellas,
+        comentario: c.comentario ?? null,
+        creadoEn: haceMinutos(minutos - c.duracionMin - 30),
+      },
+    });
+  }
+
+  /**
+   * Y el resumen desnormalizado, **recontado a partir de las filas**.
+   *
+   * No se escribe a mano al crear cada calificación: así el seed no puede
+   * contradecir el invariante que la suite comprueba, y de paso queda escrito
+   * aquí cuál es — la suma y el conteo de `users` son exactamente lo que dan
+   * las filas de `ratings`. Es la misma cuenta que rehace `pruebas/humo.mts`
+   * para comprobarlo.
+   */
+  const resumenes = await prisma.calificacion.groupBy({
+    by: ['cuidadorId'],
+    _sum: { estrellas: true },
+    _count: { _all: true },
+  });
+
+  for (const r of resumenes) {
+    await prisma.usuario.update({
+      where: { id: r.cuidadorId },
+      data: {
+        calificacionSuma: r._sum.estrellas ?? 0,
+        calificacionConteo: r._count._all,
+      },
+    });
+  }
+
   // ── #1038 · Cancelada ─────────────────────────────────────────────────────
   await crearSolicitud({
     codigo: 1038,
@@ -789,6 +940,12 @@ async function sembrar() {
     orderBy: { codigo: 'asc' },
   });
 
+  const reputacion = await prisma.usuario.findMany({
+    where: { rol: Rol.cuidador },
+    select: { nombre: true, calificacionSuma: true, calificacionConteo: true },
+    orderBy: { nombre: 'asc' },
+  });
+
   console.log(`
 Listo.
 
@@ -803,6 +960,21 @@ Listo.
     Cuidadora   ana.p@gmail.com
 
   Horarios      Diego lun-vie partido · Ana mar-sáb 09-19 · Luis fines de semana
+
+  Calificaciones
+${reputacion
+  .map((c) => {
+    const media =
+      c.calificacionConteo === 0
+        ? 'sin calificaciones'
+        : `${(c.calificacionSuma / c.calificacionConteo).toFixed(1).replace('.', ',')} de ${c.calificacionConteo}`;
+    return `    ${primerNombre(c.nombre).padEnd(11)} ${media}`;
+  })
+  .join('\n')}
+
+  Son los tres casos a propósito: Diego llega al mínimo de tres y sale con
+  nota, Ana se queda en una y sale como nueva, Luis no tiene ninguna. La #1039
+  quedó finalizada y sin calificar: es la tarjeta que Camila encuentra lista.
 
   La #1042 (Rocco y Luna) quedó en 'proceso' con awaitingConfirmation activo.
   Entra como Camila, abre Notificaciones y pulsa "Confirmar": ése es el caso

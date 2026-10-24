@@ -25,6 +25,16 @@ import {
 } from '../src/api/estados.ts';
 
 import {
+  CALIFICACIONES_MINIMAS,
+  COMENTARIO_MAX,
+  ESTRELLAS_MAX,
+  ESTRELLAS_MIN,
+  estrellasDibujadas,
+  promedio,
+  promedioEtiqueta,
+} from '../src/utiles/reputacion.ts';
+
+import {
   bolivianos,
   distancia,
   distanciaLarga,
@@ -768,6 +778,31 @@ prueba('el esquema es el propio de PetGo, no uno bancario', () => {
   // Ninguna app de banco puede actuar sobre esto, y la garantía está en el dato
   // y no en un cartel: el usuario no lee nada de esto.
   assert.equal(leerQr('petgo://pago/s-1?monto=50&nonce=x'), null, 'ni el esquema sin sufijo');
+});
+
+console.log('\nLa calificación del cuidador\n');
+
+prueba('el umbral y la escala son los mismos que en el servidor', () => {
+  // Si el espejo se separa del backend, el simulado da promedios que la API no
+  // daría — y la demostración pasa en uno y falla en el otro. El backend tiene
+  // la misma tabla de casos en su propia suite.
+  assert.equal(ESTRELLAS_MIN, 1);
+  assert.equal(ESTRELLAS_MAX, 5);
+  assert.equal(CALIFICACIONES_MINIMAS, 3);
+  assert.equal(COMENTARIO_MAX, 300);
+
+  assert.equal(promedio(5, 1), null, 'una sola opinión no es una nota');
+  assert.equal(promedio(10, 2), null);
+  assert.equal(promedio(14, 3), 4.7);
+  assert.equal(promedio(29, 6), 4.8, 'se redondea a un decimal');
+
+  assert.equal(promedioEtiqueta(4.7), '4,7', 'coma decimal, la convención boliviana');
+  assert.equal(promedioEtiqueta(5), '5,0');
+
+  assert.equal(estrellasDibujadas(4), '★★★★☆');
+  for (let n = ESTRELLAS_MIN; n <= ESTRELLAS_MAX; n += 1) {
+    assert.equal([...estrellasDibujadas(n)].length, ESTRELLAS_MAX, 'la fila no cambia de largo');
+  }
 });
 
 console.log(`\n${ok} comprobaciones pasaron.\n`);

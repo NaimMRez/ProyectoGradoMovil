@@ -3,6 +3,7 @@ import { asincrono } from '../../lib/errores.js';
 import { exigirSesion, sesionDe } from '../../middleware/auth.js';
 import { consultaDe, paramDe, validar } from '../../middleware/validar.js';
 import {
+  calificacionSchema,
   codigoEntregaSchema,
   devolucionSchema,
   crearSolicitudSchema,
@@ -12,6 +13,7 @@ import {
   pagoSchema,
   respuestaPropuestaSchema,
   type CodigoEntrega,
+  type DatosCalificacion,
   type DatosDevolucionEntrada,
   type CrearSolicitud,
   type DatosPago,
@@ -194,6 +196,24 @@ rutasSolicitudes.post(
   asincrono(async (req, res) => {
     const { usuarioId } = sesionDe(req);
     res.json(await servicio.confirmarFinalizacion(paramDe(req, 'id'), usuarioId));
+  }),
+);
+
+/**
+ * El dueño califica al cuidador, con el servicio ya cerrado.
+ *
+ * Va después de `/confirm` porque ése es su orden en el tiempo: no se puede
+ * calificar lo que todavía no terminó. Es opcional y no bloquea nada — lo único
+ * que hace es que la tarjeta deje de aparecer en el detalle.
+ */
+rutasSolicitudes.post(
+  '/:id/rating',
+  validar(idSolicitudSchema, 'params'),
+  validar(calificacionSchema, 'body'),
+  asincrono(async (req, res) => {
+    const { usuarioId } = sesionDe(req);
+    const datos = req.body as DatosCalificacion;
+    res.status(201).json(await servicio.calificar(paramDe(req, 'id'), usuarioId, datos));
   }),
 );
 

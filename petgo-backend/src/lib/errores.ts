@@ -54,7 +54,13 @@ export type ClaveError =
   | 'pagoEnEfectivo'
   | 'pagoPorQr'
   | 'qrInvalido'
-  | 'cobroVencido';
+  | 'cobroVencido'
+  // La calificación del cuidador. `yaCalificada` es la que se ve de verdad: el
+  // índice único la impediría igual, pero diciendo «unique constraint» en vez
+  // de que las notas no se cambian.
+  | 'faltaCerrar'
+  | 'sinCuidador'
+  | 'yaCalificada';
 
 export class ErrorHttp extends Error {
   constructor(

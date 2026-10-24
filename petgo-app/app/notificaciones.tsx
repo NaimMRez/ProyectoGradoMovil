@@ -42,6 +42,8 @@ const ICONO_POR_TIPO: Record<Notificacion['tipo'], NombreIcono> = {
   propuesta: 'send',
   // Y el no. El mismo icono que una cancelación, porque el resultado es ése.
   rechazada: 'cancel',
+  // La calificación recibida. Una estrella: es lo que llega.
+  calificacion: 'star',
   // El pago registrado.
   pago: 'paid',
 };

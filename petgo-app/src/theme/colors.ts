@@ -213,6 +213,35 @@ export const ambar = {
   actualIcono: '#7d4200',
 } as const;
 
+/**
+ * La calificación del cuidador: las estrellas y su fondo.
+ *
+ * **El dorado no es el ámbar de los avisos**, y la diferencia es de contraste,
+ * no de gusto. El `ambar.borde` que dibuja el aviso de confirmación da 2,2:1
+ * sobre blanco, y una estrella es un **componente de interfaz**: la WCAG 1.4.11
+ * le pide 3:1, porque si no se distingue del fondo no comunica nada. Este tono
+ * lo cumple sobre las dos superficies donde aparece —tarjeta blanca y fondo
+ * beige— y sigue leyéndose como oro.
+ *
+ * La estrella vacía necesita lo mismo por el mismo motivo: es la que dice
+ * cuántas faltan, así que tiene que verse. `texto.inactivo` se queda en 2,6:1
+ * sobre el fondo de la app y por eso no se reutiliza aquí.
+ */
+export const calificacion = {
+  /** Estrella llena o media. 3,9:1 sobre blanco y 3,5:1 sobre el fondo. */
+  estrella: '#b07400',
+  /** Estrella vacía: la que cuenta las que faltan. 3,5:1 y 3,1:1. */
+  estrellaVacia: '#8d8975',
+} as const;
+
+/*
+ * No hay fondo de chip para la nota, y se intentó: un recuadro dorado claro
+ * detrás de las estrellas dejaba la estrella vacía en 2,9:1 contra él, que es
+ * justo por debajo del mínimo. En vez de buscar un tercer tono que cuadrara con
+ * los otros dos, la nota va suelta sobre la tarjeta — como el resto de las
+ * líneas de metadatos de la app, que tampoco llevan recuadro.
+ */
+
 /** Toast: superficie oscura, el único elemento con inversión de contraste. */
 export const toast = {
   fondo: '#17301f',
@@ -258,7 +287,8 @@ export type TipoNotificacion =
   | 'entrega'
   | 'propuesta'
   | 'rechazada'
-  | 'pago';
+  | 'pago'
+  | 'calificacion';
 
 export const notificacion: Record<
   TipoNotificacion,
@@ -284,6 +314,11 @@ export const notificacion: Record<
   // `aceptado` e `iniciado` a propósito — son los tres avisos de que algo del
   // servicio avanzó como tenía que avanzar.
   pago: { fondo: '#d2f6dd', icono: '#005129' },
+  // La calificación recibida: ámbar, el cálido de la paleta, que es el color
+  // con el que ya se dibuja una estrella en toda la app. No va en verde con
+  // los otros tres avisos de "algo avanzó" porque esto no es un paso del
+  // servicio: el paseo ya terminó, y lo que llega es una opinión.
+  calificacion: { fondo: '#f7e7c0', icono: '#7a4100' },
 };
 
 /**
@@ -349,6 +384,7 @@ export const colores = {
   borde,
   intencion,
   ambar,
+  calificacion,
   toast,
   estado,
   notificacion,

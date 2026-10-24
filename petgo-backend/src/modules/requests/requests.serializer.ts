@@ -11,6 +11,7 @@ import {
   puedeVerAutorizado,
 } from '../../domain/status.js';
 import { cobroAbierto, comprobado, faltaPagarParaCerrar } from '../../domain/pago.js';
+import { estrellasDibujadas, puedeCalificar } from '../../domain/reputacion.js';
 import { serializarUsuario } from '../auth/auth.routes.js';
 import { diaRelativo, faltaPara, fechaHora, hora } from '../../lib/fechas.js';
 import {
@@ -97,6 +98,44 @@ function paraCobro(fila: {
     cobroNonce: null,
     pagado: fila.pago !== null,
   };
+}
+
+/** Lo que las reglas de la calificación necesitan de una fila ya cargada. */
+function paraCalificar(fila: {
+  estado: EstadoServicio;
+  awaitingConfirmation: boolean;
+  duenoId: string;
+  cuidadorId: string | null;
+  intentosEntrega: number;
+  calificacion: { id: string } | null;
+}) {
+  return {
+    estado: fila.estado,
+    awaitingConfirmation: fila.awaitingConfirmation,
+    duenoId: fila.duenoId,
+    cuidadorId: fila.cuidadorId,
+    intentosEntrega: fila.intentosEntrega,
+    calificada: fila.calificacion !== null,
+  };
+}
+
+/**
+ * Quién está mirando, deducido del papel.
+ *
+ * El serializador recibe el **papel** y no el id —es lo que ya se le pasaba—,
+ * así que para preguntarle a la regla "¿puede este usuario calificar?" hay que
+ * volver del papel al id. No es una vuelta ociosa: la regla pide un id porque
+ * la usa también la ruta, donde el id es lo único que hay, y duplicarla en una
+ * versión por papel sería dos sitios donde escribir la misma condición.
+ *
+ * Sin papel devuelve una cadena que no es de nadie, y entonces ningún permiso
+ * sale cierto. Es el valor por defecto correcto: el que se olvide de pasar el
+ * papel se queda sin botones, no con los del otro.
+ */
+function quienMira(fila: { duenoId: string; cuidadorId: string | null }, papel?: Rol | null) {
+  if (papel === Rol.dueno) return fila.duenoId;
+  if (papel === Rol.cuidador) return fila.cuidadorId ?? '';
+  return '';
 }
 
 // ── Timeline ────────────────────────────────────────────────────────────────
@@ -266,6 +305,18 @@ export type SolicitudFila = {
    * respuesta posible, la de si existe la fila.
    */
   pago: { id: string; via: ViaPago; pagadoEn: Date } | null;
+  /**
+   * La calificación, cuando el dueño ya la dio. Nula mientras no la haya.
+   *
+   * Igual que `pago`, es la relación y no una bandera: "¿está calificada?"
+   * tiene una sola respuesta posible, la de si existe la fila.
+   */
+  calificacion: {
+    id: string;
+    estrellas: number;
+    comentario: string | null;
+    creadoEn: Date;
+  } | null;
   autorizadoNombre: string | null;
   autorizadoTelefono: string | null;
   autorizadoRelacion: string | null;
@@ -503,6 +554,31 @@ export function serializarSolicitud(fila: SolicitudFila, opciones: OpcionesSolic
 
       /** Si el cierre del servicio está esperando este pago. */
       bloqueaCierre: faltaPagarParaCerrar(paraCobro(fila)),
+    },
+
+    /**
+     * La calificación del cuidador: la nota de este paseo.
+     *
+     * Va como bloque por lo mismo que `cobro` y `entrega`, y **se queda después
+     * de cerrado**: es lo que impide volver a pedírsela al dueño y lo que le
+     * deja al cuidador leer lo que opinaron de su trabajo.
+     *
+     * `puedeCalificar` lo decide el servidor, igual que el resto de permisos:
+     * la app pinta la tarjeta que recibe. La regla de cuándo se puede calificar
+     * vive en `domain/reputacion.ts` y cambiarla no obliga a publicar una
+     * versión nueva en la tienda.
+     */
+    calificacion: {
+      puedeCalificar: puedeCalificar(paraCalificar(fila), quienMira(fila, opciones.papel)),
+
+      dada: fila.calificacion !== null,
+      estrellas: fila.calificacion?.estrellas ?? null,
+      /** "★★★★☆". Nulo sin calificación. */
+      estrellasEtiqueta:
+        fila.calificacion ? estrellasDibujadas(fila.calificacion.estrellas) : null,
+      comentario: fila.calificacion?.comentario ?? null,
+      cuandoEtiqueta:
+        fila.calificacion ? fechaHora(fila.calificacion.creadoEn, ahora) : null,
     },
 
     notas: fila.notas,

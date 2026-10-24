@@ -17,6 +17,7 @@ import {
   DURACION_MAX,
   DURACION_MIN,
   DURACION_PASO,
+  calificacionSchema,
   crearSolicitudSchema,
   devolucionSchema,
   tramoDuracion,
@@ -66,6 +67,19 @@ import {
   type SolicitudParaCobro,
 } from '../src/domain/pago.js';
 import { MetodoPago, ViaPago } from '../src/generated/prisma/enums.js';
+import {
+  CALIFICACIONES_MINIMAS,
+  COMENTARIO_MAX,
+  ESTRELLAS_MAX,
+  ESTRELLAS_MIN,
+  estrellasDibujadas,
+  exigirPuedeCalificar,
+  promedio,
+  promedioEtiqueta,
+  puedeCalificar,
+  reputacionDe,
+  type SolicitudParaCalificar,
+} from '../src/domain/reputacion.js';
 import {
   conMargen,
   diaSemanaDe,
@@ -1445,6 +1459,187 @@ prueba('el pago bloquea el cierre sólo cuando es por QR', () => {
   assert.doesNotThrow(() =>
     exigirPagadoParaCerrar(cobrable({ metodoPago: MetodoPago.efectivo })),
   );
+});
+
+console.log('\nLa calificación del cuidador\n');
+
+const calificable = (
+  over: Partial<SolicitudParaCalificar> = {},
+): SolicitudParaCalificar => ({
+  estado: EstadoServicio.finalizada,
+  awaitingConfirmation: false,
+  duenoId: DUENO,
+  cuidadorId: CUIDADOR,
+  intentosEntrega: 0,
+  calificada: false,
+  ...over,
+});
+
+prueba('la escala va de 1 a 5, y el umbral es coherente con ella', () => {
+  assert.equal(ESTRELLAS_MIN, 1);
+  assert.equal(ESTRELLAS_MAX, 5);
+
+  // El umbral tiene que ser mayor que uno: con uno, publicar promedio sería
+  // publicar la opinión de una sola persona llamándola nota.
+  assert.ok(
+    CALIFICACIONES_MINIMAS > 1,
+    'un umbral de 1 convierte una opinión aislada en la nota del cuidador',
+  );
+});
+
+prueba('sólo el dueño califica, y sólo con el servicio cerrado', () => {
+  assert.equal(puedeCalificar(calificable(), DUENO), true);
+
+  // El cuidador no se califica a sí mismo ni califica al dueño: no hay nota de
+  // vuelta, y por eso el papel decide.
+  assert.equal(puedeCalificar(calificable(), CUIDADOR), false);
+  assert.equal(puedeCalificar(calificable(), EXTRANO), false);
+
+  lanza(() => exigirPuedeCalificar(calificable(), CUIDADOR), 403, 'sólo el dueño');
+  lanza(() => exigirPuedeCalificar(calificable(), EXTRANO), 403, 'sólo el dueño');
+});
+
+prueba('no se califica un paseo que todavía no terminó', () => {
+  for (const estado of [
+    EstadoServicio.publicada,
+    EstadoServicio.propuesta,
+    EstadoServicio.aceptada,
+    EstadoServicio.enCamino,
+    EstadoServicio.proceso,
+  ]) {
+    assert.equal(
+      puedeCalificar(calificable({ estado }), DUENO),
+      false,
+      `${estado} no debería dejar calificar`,
+    );
+    lanza(() => exigirPuedeCalificar(calificable({ estado }), DUENO), 409, 'cierra el servicio');
+  }
+
+  // `proceso` con la devolución registrada tampoco: ahí lo que toca es cerrar.
+  lanza(
+    () =>
+      exigirPuedeCalificar(
+        calificable({ estado: EstadoServicio.proceso, awaitingConfirmation: true }),
+        DUENO,
+      ),
+    409,
+    'cierra el servicio',
+  );
+});
+
+prueba('un paseo sin cuidador no tiene a quién calificar', () => {
+  // Una solicitud puede acabar sin cuidador: se canceló antes de que nadie la
+  // tomara, o la cuenta del cuidador se borró y `cuidadorId` quedó a nulo.
+  const huerfana = calificable({ cuidadorId: null });
+  assert.equal(puedeCalificar(huerfana, DUENO), false);
+  lanza(() => exigirPuedeCalificar(huerfana, DUENO), 409, 'no tuvo cuidador');
+});
+
+prueba('una calificación por servicio, y no se cambia', () => {
+  const yaDada = calificable({ calificada: true });
+  assert.equal(puedeCalificar(yaDada, DUENO), false);
+
+  // El índice único lo impediría igual, pero diciendo «unique constraint». Si
+  // se pudiera cambiar después de que el cuidador la lea, la nota se
+  // convertiría en moneda de cambio.
+  lanza(() => exigirPuedeCalificar(yaDada, DUENO), 409, 'no se cambian');
+});
+
+prueba('el promedio no se publica por debajo del umbral', () => {
+  assert.equal(promedio(5, 1), null, 'una sola opinión no es una nota');
+  assert.equal(promedio(10, 2), null);
+
+  // Y en el umbral justo sí. Es el caso que el seed deja montado.
+  assert.equal(promedio(14, 3), 4.7, '(5+4+5)/3 redondeado a un decimal');
+  assert.equal(promedio(15, 3), 5);
+  assert.equal(promedio(3, 3), 1, 'el peor caso posible también se publica');
+});
+
+prueba('el promedio se redondea a un decimal, con coma', () => {
+  // Dar «4,83» sugiere una precisión que doce opiniones no tienen.
+  assert.equal(promedio(29, 6), 4.8);
+  assert.equal(promedioEtiqueta(4.8), '4,8');
+  assert.equal(promedioEtiqueta(5), '5,0');
+
+  // Coma y no punto: es la convención boliviana, la misma que usa `distancia`.
+  assert.ok(!promedioEtiqueta(4.7).includes('.'));
+});
+
+prueba('la reputación se redacta distinto según cuántas haya', () => {
+  const cuidador = (suma: number, conteo: number) =>
+    reputacionDe({ rol: Rol.cuidador, calificacionSuma: suma, calificacionConteo: conteo })!;
+
+  // Sin ninguna: se dice, en vez de enseñar un cero que se leería como nota.
+  const nuevo = cuidador(0, 0);
+  assert.equal(nuevo.promedio, null);
+  assert.equal(nuevo.promedioEtiqueta, null);
+  assert.equal(nuevo.cortoEtiqueta, 'Nuevo');
+  assert.match(nuevo.resumenEtiqueta, /sin calificaciones/i);
+
+  // Con una o dos: el conteo sale igual —no se esconde nada— pero sin nota.
+  const pocas = cuidador(9, 2);
+  assert.equal(pocas.promedio, null);
+  assert.equal(pocas.cortoEtiqueta, 'Nuevo');
+  assert.match(pocas.resumenEtiqueta, /2 calificaciones/);
+  assert.ok(
+    !pocas.resumenEtiqueta.includes('4,5'),
+    'un promedio sobre dos opiniones no se publica aunque se pueda calcular',
+  );
+
+  // Desde el umbral: la nota y cuántas la sostienen, juntas siempre. Es lo que
+  // impide leer un 5,0 de tres paseos como un 5,0 de ochenta.
+  const conNota = cuidador(14, 3);
+  assert.equal(conNota.promedio, 4.7);
+  assert.equal(conNota.cortoEtiqueta, '4,7');
+  assert.equal(conNota.resumenEtiqueta, '4,7 · 3 calificaciones');
+});
+
+prueba('al dueño no se le califica, y eso no es tener cero estrellas', () => {
+  // Nulo y no un bloque con ceros: con ceros su perfil diría que tiene cero
+  // estrellas, cuando lo que pasa es que la pregunta no le aplica.
+  assert.equal(
+    reputacionDe({ rol: Rol.dueno, calificacionSuma: 0, calificacionConteo: 0 }),
+    null,
+  );
+});
+
+prueba('el esquema acepta la escala y nada más', () => {
+  assert.equal(calificacionSchema.parse({ estrellas: 5 }).estrellas, 5);
+  assert.equal(calificacionSchema.parse({ estrellas: 1 }).estrellas, 1);
+
+  for (const estrellas of [0, 6, -1, 2.5]) {
+    assert.ok(
+      !calificacionSchema.safeParse({ estrellas }).success,
+      `${estrellas} no está en la escala`,
+    );
+  }
+
+  // El comentario es opcional, y acotado: un campo de mil caracteres invita a
+  // escribir una denuncia, y PetGo recoge la valoración de un servicio.
+  assert.equal(calificacionSchema.parse({ estrellas: 4 }).comentario, undefined);
+  assert.equal(
+    calificacionSchema.parse({ estrellas: 4, comentario: '  puntual  ' }).comentario,
+    'puntual',
+    'se recorta, para que un comentario de espacios no cuente como comentario',
+  );
+  assert.ok(
+    !calificacionSchema.safeParse({
+      estrellas: 4,
+      comentario: 'x'.repeat(COMENTARIO_MAX + 1),
+    }).success,
+  );
+});
+
+prueba('las estrellas dibujadas son cinco siempre', () => {
+  // El aviso al cuidador llega entre otros y se lee de un vistazo, así que la
+  // nota va dibujada. Lo que no puede pasar es que la fila cambie de largo
+  // según la nota: entonces dejaría de leerse como una escala.
+  for (let n = ESTRELLAS_MIN; n <= ESTRELLAS_MAX; n += 1) {
+    assert.equal([...estrellasDibujadas(n)].length, ESTRELLAS_MAX);
+    assert.equal([...estrellasDibujadas(n)].filter((c) => c === '★').length, n);
+  }
+
+  assert.equal(estrellasDibujadas(4), '★★★★☆');
 });
 
 console.log(`\n${ok} comprobaciones pasaron.\n`);

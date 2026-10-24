@@ -385,6 +385,18 @@ ok('ambar.fondo', val('ambar', 'fondo'), FONDO, SUP_MIN);
 ok('vacio.fondo', val('vacio', 'fondo'), FONDO, SUP_MIN);
 ok('arena.superficie', val('arena', 'superficie'), FONDO, SUP_MIN);
 
+console.log('── LAS ESTRELLAS DE LA CALIFICACIÓN ──');
+/**
+ * Una estrella es un **componente de interfaz**, no texto: la WCAG 1.4.11 le
+ * pide 3:1. Se comprueba sobre las dos superficies donde aparece — la tarjeta
+ * blanca del detalle y el fondo beige de las listas — porque el margen entre
+ * las dos es justo el que podría dejar una de ellas por debajo.
+ */
+for (const k of ['estrella', 'estrellaVacia']) {
+  ok(`calificacion.${k} sobre tarjeta`, val('calificacion', k), TARJETA, 3);
+  ok(`calificacion.${k} sobre el fondo`, val('calificacion', k), FONDO, 3);
+}
+
 console.log('── BORDES QUE SIGUEN EN USO (campos, divisores) ──');
 for (const k of ['input', 'suave']) ok(`borde.${k}`, val('borde', k), TARJETA, 1.04);
 ok('ambar.borde sobre ambar.fondo', val('ambar', 'borde'), val('ambar', 'fondo'), 1.10);

@@ -182,12 +182,24 @@ export function Perfil() {
             ultima
           />
         ) : (
-          <FilaDato
-            icono="directions_walk"
-            etiqueta="Paseos"
-            valor={`${usuario.paseosCompletados ?? 0} completados`}
-            ultima
-          />
+          <>
+            <FilaDato
+              icono="directions_walk"
+              etiqueta="Paseos"
+              valor={`${usuario.paseosCompletados ?? 0} completados`}
+            />
+            {/* Su propia nota. El cuidador tiene que poder verla sin ir a
+                mirarse en el buscador: es la que los dueños leen al elegir, y
+                la única forma de enterarse de que está bajando. El texto
+                —incluido el "Todavía sin calificaciones" de quien empieza— lo
+                redacta el servidor. */}
+            <FilaDato
+              icono="star"
+              etiqueta="Calificación"
+              valor={usuario.calificacion?.resumenEtiqueta ?? '—'}
+              ultima
+            />
+          </>
         )}
       </Card>
 

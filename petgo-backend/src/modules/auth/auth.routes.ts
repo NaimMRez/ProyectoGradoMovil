@@ -2,6 +2,7 @@ import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { Rol } from '../../generated/prisma/enums.js';
+import { reputacionDe } from '../../domain/reputacion.js';
 import { prisma } from '../../lib/prisma.js';
 import { fotoSubidaSchema } from '../../lib/archivos.js';
 import { asincrono, errorConflicto, errorNoAutenticado } from '../../lib/errores.js';
@@ -32,6 +33,8 @@ type UsuarioFila = {
   zona: string;
   fotoUrl: string | null;
   paseosCompletados: number | null;
+  calificacionSuma: number;
+  calificacionConteo: number;
 };
 
 /** El usuario tal como lo consume la app, con sus etiquetas ya redactadas. */
@@ -48,6 +51,19 @@ function serializarUsuario(u: UsuarioFila) {
     paseosCompletados: u.paseosCompletados,
     metaEtiqueta: metaUsuario(u.nombre, u.rol, u.paseosCompletados),
     rolEtiqueta: rolEtiqueta(u.rol),
+
+    /**
+     * La nota del cuidador, o `null` en los dueños.
+     *
+     * Va aquí dentro y no en `metaEtiqueta` porque son dos datos distintos:
+     * aquélla dice cuántos paseos lleva y esto qué tal los hizo. Pegarlos en
+     * una sola línea —"Cuidador · 34 paseos · 4,8"— daría un texto que nadie
+     * lee entero en una tarjeta de lista.
+     *
+     * Nulo en los dueños y no un bloque con ceros: con ceros diría que tienen
+     * cero estrellas, cuando lo que pasa es que la pregunta no les aplica.
+     */
+    calificacion: reputacionDe(u),
   };
 }
 
@@ -67,6 +83,8 @@ const CAMPOS_PROPIOS = {
   zona: true,
   fotoUrl: true,
   paseosCompletados: true,
+  calificacionSuma: true,
+  calificacionConteo: true,
   lat: true,
   lng: true,
   direccion: true,
@@ -84,6 +102,10 @@ const CAMPOS_PUBLICOS = {
   zona: true,
   fotoUrl: true,
   paseosCompletados: true,
+  // Los dos contadores de la nota. Van en las dos listas: el cuidador ve la
+  // suya en su perfil y el dueño la de quien le pasea el perro.
+  calificacionSuma: true,
+  calificacionConteo: true,
 } as const;
 
 /**

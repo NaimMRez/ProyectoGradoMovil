@@ -17,6 +17,9 @@ import TarjetaEntrega from '../../../src/components/TarjetaEntrega';
 import TarjetaRecorrido from '../../../src/components/TarjetaRecorrido';
 import TarjetaPropuesta from '../../../src/components/TarjetaPropuesta';
 import TabBarDetalle, { ESPACIO_BARRA } from '../../../src/components/TabBarDetalle';
+import TarjetaCalificar, {
+  LineaCalificacion,
+} from '../../../src/components/TarjetaCalificar';
 import TarjetaCobro, {
   AvisoFaltaPagar,
   LineaPagado,
@@ -367,6 +370,17 @@ export default function Seguimiento() {
 
         {/* Y la constancia, cuando ya se pagó. */}
         <LineaPagado solicitud={solicitud} />
+
+        {/* ── La calificación del cuidador ─────────────────────────────── */}
+        {/* Justo después del cobro, que es su orden en el tiempo: el paseo
+            terminó, el dinero se movió, y lo último que queda es decir qué tal
+            fue. Igual que el cobro, quién puede lo decide el servidor. */}
+        {solicitud.calificacion.puedeCalificar ? (
+          <TarjetaCalificar solicitud={solicitud} />
+        ) : null}
+
+        {/* Y la nota ya dada, que ven las dos partes. */}
+        <LineaCalificacion solicitud={solicitud} />
 
         {/* ── El pedido directo ────────────────────────────────────────── */}
         {/* Va antes del timeline, porque es lo único de esta pantalla que pide

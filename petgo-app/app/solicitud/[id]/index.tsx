@@ -12,6 +12,9 @@ import Mapa, { PinUbicacion, regionCercana } from '../../../src/components/Mapa'
 import PhotoPlaceholder, { Avatar } from '../../../src/components/PhotoPlaceholder';
 import PressableScale from '../../../src/components/PressableScale';
 import SheetPerfilUsuario from '../../../src/components/SheetPerfilUsuario';
+import TarjetaCalificar, {
+  LineaCalificacion,
+} from '../../../src/components/TarjetaCalificar';
 import TabBarDetalle, { ESPACIO_BARRA } from '../../../src/components/TabBarDetalle';
 import { Skeleton } from '../../../src/components/Skeleton';
 import StatusBadge from '../../../src/components/StatusBadge';
@@ -473,6 +476,17 @@ export default function DetalleSolicitud() {
               </Texto>
             </Card>
           ) : null}
+
+          {/* ── La calificación del cuidador ────────────────────────────── */}
+          {/* El detalle la lleva además del seguimiento, y no es duplicar por
+              duplicar: un servicio cerrado se abre desde la lista y aterriza
+              aquí, no en el seguimiento. Sin esta tarjeta, el dueño que cerró
+              el servicio ayer no tendría por dónde calificar. */}
+          {solicitud.calificacion.puedeCalificar ? (
+            <TarjetaCalificar solicitud={solicitud} />
+          ) : null}
+
+          <LineaCalificacion solicitud={solicitud} />
 
           {/* ── Contraparte ─────────────────────────────────────────────── */}
           {contraparte ? (

@@ -34,10 +34,12 @@ export type Usuario = {
   rol: Rol;
   zona: string;
   fotoUrl: string | null;
-  /** Sólo cuidadores. No hay calificaciones: sólo el contador de paseos. */
+  /** Sólo cuidadores: cuántos paseos cerró. Dice experiencia, no calidad. */
   paseosCompletados: number | null;
   /** "Cuidador · 34 paseos" · "Dueña de mascota". */
   metaEtiqueta: string;
+  /** La nota del cuidador. Nula en los dueños, que no se califican. */
+  calificacion: Reputacion | null;
   /** "Dueño de mascota" / "Cuidador / paseador", para el chip del perfil. */
   rolEtiqueta: string;
   /** Sólo viene en el propio usuario de la sesión. `null` si se saltó el paso. */
@@ -268,6 +270,8 @@ export type Solicitud = {
   devolucion: Devolucion | null;
   /** El cobro del servicio: qué se debe, si se pagó y a quién le toca. */
   cobro: Cobro;
+  /** La calificación de este paseo: si toca darla, y la que ya se dio. */
+  calificacion: CalificacionServicio;
   /**
    * Quién puede recibir a la mascota en este paseo. Resuelto por el servidor:
    * el de la solicitud si lleva uno, el del perfil del dueño si no.
@@ -494,6 +498,58 @@ export type CargaCobro = {
   montoEtiqueta: string;
 };
 
+// ── La calificación del cuidador ────────────────────────────────────────────
+
+/** La escala, para el componente de estrellas. Espejo de `domain/reputacion.ts`. */
+export const ESTRELLAS_MAX = 5;
+
+/**
+ * La reputación de un cuidador, ya redactada por el servidor.
+ *
+ * **`promedio` viene nulo por debajo del umbral**, y la app no sabe cuál es ni
+ * tiene que saberlo: con pocos usuarios, un promedio sobre dos opiniones no
+ * significa nada pero se lee como si significara, así que el servidor decide
+ * cuándo publicarlo. Lo que la app hace es pintar lo que reciba.
+ */
+export type Reputacion = {
+  /** Nulo mientras no haya bastantes calificaciones para que signifique algo. */
+  promedio: number | null;
+  /** "4,8", o nulo. */
+  promedioEtiqueta: string | null;
+  conteo: number;
+  /** "12 calificaciones". */
+  conteoEtiqueta: string;
+  /** "4,8" · "Nuevo". Lo que cabe en una tarjeta de lista. */
+  cortoEtiqueta: string;
+  /** "4,8 · 12 calificaciones" · "3 calificaciones · todavía pocas para una nota". */
+  resumenEtiqueta: string;
+};
+
+/** La calificación de un servicio, tal como la manda el servidor. */
+export type CalificacionServicio = {
+  /** Si al que mira le toca calificar. Lo decide el servidor. */
+  puedeCalificar: boolean;
+  dada: boolean;
+  estrellas: number | null;
+  /** "★★★★☆". Nulo sin calificación. */
+  estrellasEtiqueta: string | null;
+  comentario: string | null;
+  /** "Hoy · 18:42". Nulo sin calificación. */
+  cuandoEtiqueta: string | null;
+};
+
+/** Un comentario del perfil del cuidador, firmado por quien lo escribió. */
+export type ComentarioCalificacion = {
+  id: string;
+  estrellas: number;
+  estrellasEtiqueta: string;
+  comentario: string | null;
+  /** "Camila". Las calificaciones van firmadas. */
+  autorEtiqueta: string;
+  /** "Mar 14 · 11:20". */
+  cuandoEtiqueta: string;
+};
+
 // ── El horario del cuidador y la reserva dirigida ───────────────────────────
 
 /** Un tramo del horario, con sus horas ya redactadas por el servidor. */
@@ -568,6 +624,12 @@ export type CuidadorPublico = {
   paseosCompletados: number | null;
   /** "Cuidador · 34 paseos". */
   metaEtiqueta: string;
+  /**
+   * Su nota. Aquí es donde más pesa: el dueño está comparando desconocidos, y
+   * los paseos completados no distinguen al que hace treinta bien del que hace
+   * treinta mal.
+   */
+  calificacion: Reputacion | null;
   /** "500 m". Nula si el dueño no guardó su ubicación. */
   distanciaEtiqueta: string | null;
 };
@@ -591,6 +653,9 @@ export type PerfilCuidador = {
   semana: { diaSemana: number; etiqueta: string; tramos: TramoHorario[] }[];
   /** Lo que le queda libre de verdad en los próximos siete días. */
   dias: DiaConHuecos[];
+  /** Lo que han escrito de él. Sólo las que llevan comentario. */
+  calificaciones: ComentarioCalificacion[];
+  calificacionesVacioEtiqueta: string;
   configurado: boolean;
   vacioEtiqueta: string;
 };
@@ -614,7 +679,10 @@ export class ErrorApi extends Error {
       | 'noEncontrada'
       // El hueco se ocupó entre que el dueño lo vio y lo pidió. Lleva a volver
       // a cargar los huecos de ese cuidador, no a reintentar lo mismo.
-      | 'huecoOcupado',
+      | 'huecoOcupado'
+      // Ya se calificó ese paseo. Lleva a volver a cargar el detalle, no a
+      // reintentar: las calificaciones no se cambian.
+      | 'yaCalificada',
     readonly estado?: number,
   ) {
     super(message);

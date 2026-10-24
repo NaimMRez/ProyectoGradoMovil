@@ -11,6 +11,7 @@ import {
   type Busqueda,
   type CargaCobro,
   type Conversacion,
+  type ComentarioCalificacion,
   type CuidadorPublico,
   type DatosMascota,
   type DiaConHuecos,
@@ -48,6 +49,8 @@ import {
   SOLICITUDES_CRUDAS,
   USUARIOS,
   mascotasPorId,
+  REPUTACION,
+  reputacion,
   INTENTOS_ENTREGA_MAX,
   codigoAgotadoMock,
   cobroAbiertoMock,
@@ -90,6 +93,11 @@ import {
   type Tramo,
 } from '../../utiles/horario';
 import { distanciaEnMetros, origenDeBusqueda, type Punto } from '../../utiles/geo';
+import {
+  ESTRELLAS_MAX,
+  ESTRELLAS_MIN,
+  estrellasDibujadas,
+} from '../../utiles/reputacion';
 import { calcularPago, type Tarifa } from '../../utiles/tarifa';
 import { emitirLocal } from '../tiempoReal';
 
@@ -219,6 +227,9 @@ export async function registrar(datos: {
     fotoUrl: null,
     paseosCompletados: datos.rol === 'cuidador' ? 0 : null,
     metaEtiqueta: datos.rol === 'cuidador' ? 'Cuidador · 0 paseos' : 'Dueño de mascota',
+    // Un cuidador recién registrado sale como nuevo, que es lo correcto: no
+    // tiene calificaciones, y eso no es lo mismo que tener cero estrellas.
+    calificacion: reputacion('', datos.rol),
     rolEtiqueta: datos.rol === 'cuidador' ? 'Cuidador / paseador' : 'Dueño de mascota',
   };
   USUARIOS.push(nuevo);
@@ -1245,6 +1256,84 @@ export async function registrarPago(
   });
 }
 
+/**
+ * `POST /api/requests/:id/rating` — el dueño califica al cuidador.
+ *
+ * Espejo de `calificar` del servidor, incluido lo de mover los dos contadores
+ * de `REPUTACION` junto con la fila: allá es una transacción y aquí son dos
+ * asignaciones seguidas, pero el invariante es el mismo —los contadores son lo
+ * que dan las calificaciones— y si se separan, el simulado empieza a dar
+ * promedios que el servidor no daría.
+ */
+export async function calificar(
+  solicitudId: string,
+  estrellas: number,
+  comentario?: string,
+): Promise<{ solicitud: Solicitud; toast: string }> {
+  const cruda = buscarSolicitud(solicitudId);
+
+  if (cruda.estado !== 'finalizada') {
+    throw new ErrorApi(
+      'Primero cierra el servicio, y después califica al cuidador',
+      'servidor',
+      409,
+    );
+  }
+  if (!cruda.cuidadorId) {
+    throw new ErrorApi('Este paseo no tuvo cuidador', 'servidor', 409);
+  }
+  if (cruda.calificacion) {
+    throw new ErrorApi(
+      'Ya calificaste este paseo. Las calificaciones no se cambian.',
+      'yaCalificada',
+      409,
+    );
+  }
+  if (!Number.isInteger(estrellas) || estrellas < ESTRELLAS_MIN || estrellas > ESTRELLAS_MAX) {
+    throw new ErrorApi(
+      `La escala va de ${ESTRELLAS_MIN} a ${ESTRELLAS_MAX}`,
+      'servidor',
+      400,
+    );
+  }
+
+  // Un comentario de sólo espacios es lo mismo que no haber escrito ninguno.
+  const texto = comentario?.trim() || null;
+
+  cruda.calificacion = { estrellas, comentario: texto, creadoEn: new Date() };
+
+  const cuidadorId = cruda.cuidadorId;
+  const previa = REPUTACION[cuidadorId] ?? { suma: 0, conteo: 0 };
+  REPUTACION[cuidadorId] = {
+    suma: previa.suma + estrellas,
+    conteo: previa.conteo + 1,
+  };
+
+  // El bloque guardado en el usuario se vuelve a componer: es el espejo de que
+  // allá el serializador lo recalcula en cada lectura a partir de las columnas.
+  const elCuidador = usuario(cuidadorId);
+  elCuidador.calificacion = reputacion(cuidadorId, elCuidador.rol);
+
+  const nombres = mascotasPorId(cruda.mascotaIds).map((m) => m.nombre).join(' y ');
+
+  bd.notificaciones.unshift({
+    id: nuevoId('n'),
+    tipo: 'calificacion',
+    titulo: `${usuario(cruda.duenoId).primerNombre} te calificó con ${estrellasDibujadas(estrellas)}`,
+    cuerpo: texto
+      ? `Paseo de ${nombres} · ${cruda.codigo}: «${texto}»`
+      : `Por el paseo de ${nombres} · ${cruda.codigo}`,
+    horaEtiqueta: 'Ahora',
+    leida: false,
+    solicitudId,
+  });
+
+  return esperar({
+    solicitud: serializarSolicitud(cruda, { papel: 'dueno' }),
+    toast: `Calificaste a ${usuario(cuidadorId).primerNombre} con ${estrellas} ${concuerda(estrellas, 'estrella', 'estrellas')}`,
+  });
+}
+
 // ── El horario del cuidador ─────────────────────────────────────────────────
 
 function serializarTramo(tramo: Tramo): TramoHorario {
@@ -1413,6 +1502,7 @@ function serializarCuidadorPublico(u: Usuario, metros: number | null): CuidadorP
     zona: u.zona,
     paseosCompletados: u.paseosCompletados,
     metaEtiqueta: u.metaEtiqueta,
+    calificacion: u.calificacion,
     distanciaEtiqueta: metros === null ? null : distancia(metros),
   };
 }
@@ -1455,6 +1545,37 @@ export async function buscarCuidadores(
   });
 }
 
+/**
+ * Las calificaciones con comentario que ha recibido un cuidador.
+ *
+ * Espejo de `calificacionesDeCuidador` del backend, que consulta la tabla
+ * `ratings`. Aquí se recorren las solicitudes porque es donde el simulado
+ * guarda la nota — y es lo mismo: una calificación cuelga de un paseo.
+ */
+function comentariosDeCuidador(cuidadorId: string): ComentarioCalificacion[] {
+  return bd.solicitudes
+    .filter(
+      (sol) =>
+        sol.cuidadorId === cuidadorId &&
+        sol.calificacion !== undefined &&
+        sol.calificacion.comentario !== null,
+    )
+    .sort(
+      (a, b) =>
+        b.calificacion!.creadoEn.getTime() - a.calificacion!.creadoEn.getTime(),
+    )
+    .map((sol) => ({
+      id: `c-${sol.id}`,
+      estrellas: sol.calificacion!.estrellas,
+      estrellasEtiqueta: estrellasDibujadas(sol.calificacion!.estrellas),
+      comentario: sol.calificacion!.comentario,
+      // Firmadas. El anonimato sería ficticio con tan pocos paseos al mes, y
+      // saber que se firma modera lo que se escribe.
+      autorEtiqueta: usuario(sol.duenoId).primerNombre,
+      cuandoEtiqueta: fechaHora(sol.calificacion!.creadoEn),
+    }));
+}
+
 export async function obtenerCuidador(
   cuidadorId: string,
   duracionMin: number,
@@ -1477,6 +1598,21 @@ export async function obtenerCuidador(
         .map((h) => serializarTramo({ desdeMin: h.desdeMin, hastaMin: h.hastaMin })),
     })),
     dias: proyectar(cuidadorId, duracionMin),
+
+    /**
+     * Lo que han escrito de él, lo más nuevo primero.
+     *
+     * Se derivan de las solicitudes y no de una lista aparte, igual que el
+     * servidor las deriva de `ratings`: así una calificación que se dé durante
+     * la demostración aparece aquí sin tener que escribirla en dos sitios.
+     *
+     * Sólo las que llevan comentario: la nota y el total ya van en la cabecera
+     * del perfil, y una lista de estrellas sin texto repetiría lo mismo.
+     */
+    calificaciones: comentariosDeCuidador(cuidadorId),
+    calificacionesVacioEtiqueta:
+      'Todavía nadie dejó un comentario sobre este cuidador',
+
     configurado: suyo.length > 0,
     vacioEtiqueta:
       suyo.length === 0

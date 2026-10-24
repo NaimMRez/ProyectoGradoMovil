@@ -27,6 +27,10 @@ export type NombreIcono =
   // Y para el cobro del servicio: el QR que muestra el cuidador, la cámara que
   // lo lee, y el pago ya hecho.
   | 'qr_code' | 'qr_code_scanner' | 'paid'
+  // Y para la calificación del cuidador. Las tres caras de una estrella: la
+  // llena, la vacía y la media, que es la que hace falta para pintar un
+  // promedio de 4,5 sin mentir redondeando a 4 o a 5.
+  | 'star' | 'star_border' | 'star_half'
   | 'inbox' | 'photo_camera' | 'arrow_forward' | 'more_horiz' | 'logout' | 'lock' | 'visibility' | 'visibility_off';
 
 export type IconoProps = {
