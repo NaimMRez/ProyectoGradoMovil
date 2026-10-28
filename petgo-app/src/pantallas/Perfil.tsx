@@ -100,9 +100,13 @@ function FilaAccion({
  * Perfil.
  *
  * Mismo layout para ambos roles, con contenido distinto: el dueño ve cuántas
- * mascotas tiene registradas; el cuidador, cuántos paseos completó. **No hay
- * sistema de calificaciones** — el contador de paseos es toda la reputación
- * que el cliente quiso.
+ * mascotas tiene registradas; el cuidador, cuántos paseos completó y qué tal
+ * los hizo.
+ *
+ * **Los dos números del cuidador no se sustituyen el uno al otro.** El
+ * contador de paseos dice cuánto ha trabajado y la nota dice cómo: treinta
+ * paseos con 3,2 y treinta con 4,8 son el mismo contador y dos cuidadores
+ * distintos. Por eso el perfil enseña los dos, y no el promedio solo.
  */
 export function Perfil() {
   const usuario = useUsuario();
