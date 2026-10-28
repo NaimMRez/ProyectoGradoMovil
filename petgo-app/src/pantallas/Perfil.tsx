@@ -123,7 +123,13 @@ export function Perfil() {
     await salir();
     // Se limpia la pila entera: volver atrás desde el login a una pantalla
     // autenticada sería una fuga de sesión.
-    router.dismissAll();
+    //
+    // El `canDismiss` es el mismo guardia que usa `TabBarDetalle`, y por el
+    // motivo simétrico: aquí se cierra sesión desde Perfil, que es la raíz de
+    // una pestaña y no tiene nada apilado encima. Sin el guardia, `dismissAll`
+    // no encuentra navegador que atienda el `POP_TO_TOP` y avisa por consola
+    // en cada cierre de sesión.
+    if (router.canDismiss()) router.dismissAll();
     router.replace('/login');
   };
 
